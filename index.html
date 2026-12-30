@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- LIGHTING-DEMO v2.3.0 -->
+<!-- LIGHTING-DEMO v2.4.0 -->
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Lighting for the Metaverse — demo</title>
@@ -62,467 +62,51 @@ input[type=range]{accent-color:#8b5cf6}
 <div id="bar">
 <button id="bA">A · Direct only</button><button id="bB" class="on">B · Hybrid bounce</button>
 <input id="mix" type="range" min="0" max="100" value="100" aria-label="Hybrid blend">
-<span id="fps">paused</span><span style="color:#777">LIGHTING-DEMO v2.3.0</span>
+<span id="fps">paused</span><span style="color:#777">LIGHTING-DEMO v2.4.0</span>
 <button id="edToggle">Material editor</button>
 </div>
 <script>
-const VERSION="LIGHTING-DEMO v2.3.0";
+const VERSION="LIGHTING-DEMO v2.4.0";
 const cv=document.getElementById('c'),wrap=document.getElementById('wrap');
-const gl=cv.getContext('webgl2',{powerPreference:'high-performance',depth:false,stencil:false,antialias:false});
+let gl=null; // context deferred: shell paints before any GL work
 const VS=`#version 300 es
 layout(location=0) in vec2 a;void main(){gl_Position=vec4(a,0.,1.);}`;
 const FS=`#version 300 es
-precision highp float;out vec4 O;
-uniform vec2 R;uniform float T,uMix,uClose;uniform int uSteps;uniform vec2 uCam;uniform float uDetail;uniform int uPom;
-uniform int uShape,uPattern;uniform vec3 uAlb,uEmisC;
-uniform float uMetal,uRough,uNormStr,uDisp,uTexScale,uIrid,uSSS,uClear,uEmis,uOrbInt,uHue,uKey;
-float gFine=1.;float gDist=4.;
-float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
- return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
-float fbm(vec2 p){return noise(p)*.65+noise(p*2.13)*.35;}
-float sdBoxR(vec3 p,vec3 b,float r){vec3 q=abs(p)-b;return length(max(q,0.))+min(max(q.x,max(q.y,q.z)),0.)-r;}
-float sdOct(vec3 p,float s){p=abs(p);return (p.x+p.y+p.z-s)*0.5773;}
-float smin(float a,float b,float k){float h=clamp(.5+.5*(b-a)/k,0.,1.);return mix(b,a,h)-k*h*(1.-h);}
-float gId;
-float map(vec3 p){
- // room interior (beveled box, seen from inside)
- float d=-sdBoxR(p-vec3(0.,3.75,-1.),vec3(6.5,3.75,7.),.45); gId=1.;
- if(p.y<.02&&d<.3)gId=0.; // floor zone handled by normal too
- // pillars x=+-3.2, z=-5.2,-.8,3.6 : shaft + base + capital
- for(int i=0;i<3;i++){
-   float pz=-5.6+float(i)*3.9;
-   for(int s=0;s<2;s++){
-     float px=s==0?-3.2:3.2;
-     float dp=sdBoxR(p-vec3(px,3.1,pz),vec3(.38,3.1,.38),.13);
-     dp=smin(dp,sdBoxR(p-vec3(px,.32,pz),vec3(.58,.32,.58),.10),.12);
-     dp=smin(dp,sdBoxR(p-vec3(px,6.35,pz),vec3(.58,.42,.58),.10),.12);
-     if(dp<d){d=dp;gId=3.;}
-   }
-   // arch torus spanning pillars at this z
-   vec3 q=p-vec3(0.,3.1,pz);
-   float dt=length(vec2(length(q.xy)-3.2,q.z))-.38;
-   dt=max(dt,-(q.y-.1));
-   if(dt<d){d=dt;gId=4.;}
- }
- // hero crystal, slow spin, beveled
- vec3 cp=p-vec3(0.,2.35,-2.2);
- float ca=T*.22; cp.xz=mat2(cos(ca),-sin(ca),sin(ca),cos(ca))*cp.xz;
- float dcr;
- if(uShape==1)dcr=sdBoxR(cp,vec3(.72),.14);        // beveled cube
- else if(uShape==2)dcr=length(cp)-.92;              // sphere
- else{vec3 cq=cp;cq.y*=.82;dcr=sdOct(cq,1.12)-.09;} // diamond
- if(dcr<d){d=dcr;gId=5.;}
- // plinth under crystal
- float dpl=sdBoxR(p-vec3(0.,.28,-2.2),vec3(1.02,.28,1.02),.11);
- dpl=smin(dpl,sdBoxR(p-vec3(0.,.72,-2.2),vec3(.70,.20,.70),.09),.10);
- if(dpl<d){d=dpl;gId=7.;}
- // 8 clone crystals ring
- for(int i=0;i<8;i++){
-   float a=float(i)*.7854+T*.10;
-   vec3 q=p-vec3(cos(a)*2.05,1.35+sin(T*.8+float(i)*1.7)*.16,-2.2+sin(a)*2.05);
-   float dc2=sdOct(q,.30)-.05;
-   if(dc2<d){d=dc2;gId=10.+float(i);}
- }
- // stained glass panel, back wall
- float dg=sdBoxR(p-vec3(0.,3.9,-7.82),vec3(1.82,2.52,.10),.10);
- if(dg<d){d=dg;gId=30.;}
- return d;
+precision highp float;out vec4 O; uniform vec2 R;uniform float T,uMix,uClose;uniform int uSteps;uniform vec2 uCam;uniform float uDetail;uniform int uPom; uniform int uShape,uPattern;uniform vec3 uAlb,uEmisC; uniform float uMetal,uRough,uNormStr,uDisp,uTexScale,uIrid,uSSS,uClear,uEmis,uOrbInt,uHue,uKey; float gFine=1.;float gDist=4.; float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);} float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);} float fbm(vec2 p){return noise(p)*.65+noise(p*2.13)*.35;} float sdBoxR(vec3 p,vec3 b,float r){vec3 q=abs(p)-b;return length(max(q,0.))+min(max(q.x,max(q.y,q.z)),0.)-r;} float sdOct(vec3 p,float s){p=abs(p);return (p.x+p.y+p.z-s)*0.5773;} float smin(float a,float b,float k){float h=clamp(.5+.5*(b-a)/k,0.,1.);return mix(b,a,h)-k*h*(1.-h);} float gId; float map(vec3 p){ float d=-sdBoxR(p-vec3(0.,3.75,-1.),vec3(6.5,3.75,7.),.45); gId=1.; if(p.y<.02&&d<.3)gId=0.; for(int i=0;i<3;i++){ float pz=-5.6+float(i)*3.9; for(int s=0;s<2;s++){ float px=s==0?-3.2:3.2; float dp=sdBoxR(p-vec3(px,3.1,pz),vec3(.38,3.1,.38),.13); dp=smin(dp,sdBoxR(p-vec3(px,.32,pz),vec3(.58,.32,.58),.10),.12); dp=smin(dp,sdBoxR(p-vec3(px,6.35,pz),vec3(.58,.42,.58),.10),.12); if(dp<d){d=dp;gId=3.;} } vec3 q=p-vec3(0.,3.1,pz); float dt=length(vec2(length(q.xy)-3.2,q.z))-.38; dt=max(dt,-(q.y-.1)); if(dt<d){d=dt;gId=4.;} } vec3 cp=p-vec3(0.,2.35,-2.2); float ca=T*.22; cp.xz=mat2(cos(ca),-sin(ca),sin(ca),cos(ca))*cp.xz; float dcr; if(uShape==1)dcr=sdBoxR(cp,vec3(.72),.14); else if(uShape==2)dcr=length(cp)-.92; else{vec3 cq=cp;cq.y*=.82;dcr=sdOct(cq,1.12)-.09;} if(dcr<d){d=dcr;gId=5.;} float dpl=sdBoxR(p-vec3(0.,.28,-2.2),vec3(1.02,.28,1.02),.11); dpl=smin(dpl,sdBoxR(p-vec3(0.,.72,-2.2),vec3(.70,.20,.70),.09),.10); if(dpl<d){d=dpl;gId=7.;} for(int i=0;i<8;i++){ float a=float(i)*.7854+T*.10; vec3 q=p-vec3(cos(a)*2.05,1.35+sin(T*.8+float(i)*1.7)*.16,-2.2+sin(a)*2.05); float dc2=sdOct(q,.30)-.05; if(dc2<d){d=dc2;gId=10.+float(i);} } float dg=sdBoxR(p-vec3(0.,3.9,-7.82),vec3(1.82,2.52,.10),.10); if(dg<d){d=dg;gId=30.;} return d; } vec3 orbPos(int i,float t){ if(i==0)return vec3(sin(t*.45)*2.7,3.1+sin(t*.7)*.8,-2.2+cos(t*.38)*2.4); if(i==1)return vec3(cos(t*.34)*3.1,1.9+sin(t*.55+2.)*.7,-2.2+sin(t*.42)*2.6); return vec3(sin(t*.40+4.)*2.3,4.4+cos(t*.6)*.6,-3.2+cos(t*.30)*2.2); } vec3 orbCol(int i){vec3 c=i==0?vec3(.05,.75,1.):(i==1?vec3(1.,.12,.65):vec3(1.,.55,.08)); if(uHue>.001){float a=uHue*6.283;float cs=cos(a),sn=sin(a); c=mat3(.299+.701*cs+.168*sn,.587-.587*cs+.330*sn,.114-.114*cs-.5*sn, .299-.299*cs-.328*sn,.587+.413*cs+.035*sn,.114-.114*cs+.292*sn, .299-.3*cs+1.25*sn,.587-.588*cs-1.05*sn,.114+.886*cs-.203*sn)*c;} return max(c,0.);} vec3 normal(vec3 p){vec2 e=vec2(.0045+.0011*gDist,0.);float d=map(p); return normalize(vec3(map(p+e.xyy)-d,map(p+e.yxy)-d,map(p+e.yyx)-d));} float shadow(vec3 p,vec3 L){ if(uDetail<.5)return 1.; float res=1.,t=.06; for(int i=0;i<14;i++){ float h=map(p+L*t); res=min(res,10.*h/t); t+=clamp(h,.05,.45); if(res<.02||t>9.)break; } return clamp(res,0.,1.); } float contactAO(vec3 p,vec3 n){ float ao=.55+.45*clamp(p.y/1.4,0.,1.); ao*= .75+.25*clamp(n.y*.5+.5,0.,1.); float dp=length(p.xz-vec2(0.,-2.2)); ao*=mix(.55,1.,smoothstep(.6,2.4,dp)); return ao; } float hFloor(vec2 uv){ vec2 cell=floor(uv*.62); vec2 g=abs(fract(uv*.62)-.5); float grout=smoothstep(.44,.5,max(g.x,g.y)); float h=1.-grout*.85+(hash(cell)-.5)*.05; float vein=pow(1.-abs(noise(uv*2.6)*2.-1.),14.); h-=vein*.05; h+=(noise(uv*22.)-.5)*.035*gFine+(noise(uv*64.)-.5)*.02*gFine; float scr=pow(noise(vec2(uv.x*90.,uv.y*3.)),18.)+pow(noise(vec2(uv.x*3.,uv.y*90.)),18.); h-=scr*.07*gFine; h-=smoothstep(.86,.98,noise(uv*34.+7.))*.08*gFine; return h; } float hWall(vec2 uv){ vec2 cell=vec2(uv.x*.55+floor(uv.y*.9)*.5,uv.y*.9); vec2 f=abs(fract(cell)-.5); float mortar=smoothstep(.44,.5,max(f.x,f.y)); float h=1.-mortar*.8+(hash(floor(cell))-.5)*.06; h+=(noise(uv*16.)-.5)*.07*(.35+.65*gFine)+(noise(uv*52.)-.5)*.035*gFine; h-=smoothstep(.84,.97,noise(uv*30.+3.))*.09*gFine; h-=(noise(vec2(uv.x*44.,uv.y*5.))-.5)*.03; return h; } float hPillar(vec2 uv){ float vein=pow(1.-abs(noise(vec2(uv.x*3.4,uv.y*.8))*2.-1.),14.); float vein2=pow(1.-abs(noise(vec2(uv.x*4.5,uv.y*1.3)+3.)*2.-1.),12.); float h=1.-vein*.10-vein2*.07; h+=(noise(uv*vec2(26.,18.))-.5)*.03*gFine; float shaft=smoothstep(1.15,1.35,uv.y)*smoothstep(5.45,5.25,uv.y); h-=shaft*(.5+.5*sin(uv.x*34.))*.045; float collar=max(smoothstep(.14,.05,abs(uv.y-1.05)),smoothstep(.14,.05,abs(uv.y-5.55))); h=mix(h,1.02+sin(uv.y*280.)*.018*gFine,collar); h-=smoothstep(.03,.0,abs(abs(uv.y-1.05)-.14))*.10; h-=smoothstep(.03,.0,abs(abs(uv.y-5.55)-.14))*.10; return h; } float hArch(vec2 uv){ float stone=fract(uv.x*1.6875); float joint=smoothstep(.10,.0,min(stone,1.-stone)); float h=1.-joint*.75+(hash(vec2(floor(uv.x*1.6875),0.))-.5)*.05; h-=smoothstep(.035,.0,abs(abs(uv.y)-.17))*.22; h-=smoothstep(.03,.0,abs(abs(uv.y)-.30))*.16; h+=(noise(uv*vec2(14.,22.))-.5)*.06*(.35+.65*gFine)+(noise(uv*48.)-.5)*.03*gFine; h-=smoothstep(.85,.97,noise(uv*36.+11.))*.08*gFine; return h; } float hPlinth(vec2 uv){ float h=1.+(noise(uv*20.)-.5)*.05*(.35+.65*gFine)+(noise(uv*58.)-.5)*.025*gFine; h-=smoothstep(.035,.0,abs(uv.y-.52))*.35; h-=smoothstep(.87,.98,noise(uv*32.+5.))*.06*gFine; return h; } float hStone(vec2 uv){ float h=1.+(noise(uv*20.)-.5)*.05*(.35+.65*gFine)+(noise(uv*58.)-.5)*.025*gFine; h-=smoothstep(.87,.98,noise(uv*32.+5.))*.06*gFine; return h; } float hHero(vec2 uv){ if(uPattern==0)return 1.; if(uPattern==1){float v=pow(1.-abs(noise(uv*2.2)*2.-1.),12.); float v2=pow(1.-abs(noise(uv*3.6+4.)*2.-1.),10.); return 1.-v*.10-v2*.06+(noise(uv*30.)-.5)*.025*gFine;} if(uPattern==2)return 1.+(noise(uv*9.)-.5)*.10+(noise(uv*34.)-.5)*.04*gFine -smoothstep(.84,.97,noise(uv*22.+3.))*.09*gFine; if(uPattern==3){vec2 g=abs(fract(uv*.8)-.5); return 1.-smoothstep(.42,.5,max(g.x,g.y))*.85+(noise(uv*40.)-.5)*.02*gFine;} if(uPattern==4)return 1.+sin(uv.y*220.)*.02*gFine+(noise(vec2(uv.x*6.,uv.y*90.))-.5)*.03*gFine; if(uPattern==5){float v=pow(1.-abs(noise(uv*1.7+2.)*2.-1.),6.); return 1.-v*.04+(noise(uv*18.)-.5)*.015*gFine;} return 1.+(noise(uv*60.)-.5)*.008*gFine; } float surfH(int s,vec2 uv){ if(s==6)return hHero(uv); if(s==0)return hFloor(uv); if(s==1)return hWall(uv); if(s==2)return hPillar(uv); if(s==3)return hArch(uv); if(s==4)return hPlinth(uv); return hStone(uv); } vec2 pomUV(int s,vec2 uv,vec3 V,vec3 T,vec3 B,vec3 n,float depth,out float hOut){ hOut=surfH(s,uv); if(uPom<=0)return uv; vec3 vt=vec3(dot(V,T),dot(V,B),max(dot(V,n),.10)); vec2 delta=(vt.xy/vt.z)*depth/float(uPom); float layer=1.,dl=1./float(uPom); vec2 cur=uv,prev=uv; float h=hOut,ph=h; for(int i=0;i<16;i++){ if(i>=uPom||layer<=h)break; prev=cur;ph=h;cur-=delta;h=surfH(s,cur);layer-=dl; } float after=h-layer,before=ph-(layer+dl); float w=clamp(after/max(after-before,.0001),0.,1.); vec2 hit=mix(cur,prev,w); hOut=surfH(s,hit); return hit; } float grooveShadow(int s,vec2 uv,float h,vec3 T,vec3 B,vec3 n,vec3 L,float depth){ if(uPom<6)return 1.; vec3 lt=vec3(dot(L,T),dot(L,B),dot(L,n)); if(lt.z<.03)return .65; float occ=0.; for(int i=1;i<=4;i++){ float f=float(i)/4.; vec2 q=uv+(lt.xy/lt.z)*depth*f*1.6; float need=h+(1.-h)*f; occ=max(occ,smoothstep(need,need+.25,surfH(s,q))); } return 1.-occ*.55; } vec3 heightNormal(int s,vec2 uv,vec3 T,vec3 B,vec3 n,float eps,float strength){ float dx=surfH(s,uv+vec2(eps,0.))-surfH(s,uv-vec2(eps,0.)); float dy=surfH(s,uv+vec2(0.,eps))-surfH(s,uv-vec2(0.,eps)); vec2 grad=vec2(dx,dy)/(2.*eps); return normalize(n-(T*grad.x+B*grad.y)*strength); } void main(){ vec2 uv=(2.*gl_FragCoord.xy-R)/R.y; float yaw=uCam.x,pitch=uCam.y; vec3 ro=vec3(sin(yaw)*8.4,3.3+pitch*3.2,-2.2+cos(yaw)*8.4); ro.x=clamp(ro.x,-5.6,5.6);ro.z=min(ro.z,5.4);ro.y=clamp(ro.y,1.2,6.4); vec3 fw=normalize(vec3(0.,2.6,-2.4)-ro); if(uClose>.5){ro=vec3(2.35,1.25,1.9);fw=normalize(vec3(-1.6,.75,-3.2)-ro);} vec3 rt=normalize(cross(fw,vec3(0,1,0))),up=cross(rt,fw); vec3 rd=normalize(fw*1.7+uv.x*rt+uv.y*up); float t=0.;bool hit=false; for(int i=0;i<64;i++){ if(i>=uSteps)break; vec3 p=ro+rd*t; float d=map(p); if(d<.0015*t+.0008){hit=true;break;} t+=max(d*.9,.01); if(t>34.)break; } vec3 col=vec3(.008,.008,.016); if(hit){ vec3 p=ro+rd*t; float id=gId; gDist=t; vec3 n=normal(p); vec3 nGeom=n; float wpp=t*1.18/R.y; gFine=exp(-wpp*30.); float fineFade=gFine; vec3 alb=vec3(.1);float rough=.7,metal=0.;vec3 emis=vec3(0.); bool isFloor=(id<1.5&&n.y>.6); int surf=-1; vec2 duv=vec2(0.); vec3 dT=vec3(1,0,0),dB=vec3(0,0,1); float dDepth=.05,dStr=.9,dH=1.; if(isFloor){surf=0;duv=p.xz;dDepth=.060;dStr=.55;} else if(id<2.5){surf=1;dDepth=.055;dStr=.8; if(abs(n.x)>.5){duv=vec2(p.z,p.y);dT=vec3(0,0,1);dB=vec3(0,1,0);} else if(n.y<-.6){duv=p.xz;} else{duv=vec2(p.x,p.y);dT=vec3(1,0,0);dB=vec3(0,1,0);}} else if(id<3.5){surf=2;dDepth=.038;dStr=.8; if(abs(n.y)>.7){duv=p.xz;} else if(abs(n.x)>abs(n.z)){duv=vec2(p.z,p.y);dT=vec3(0,0,1);dB=vec3(0,1,0);} else{duv=vec2(p.x,p.y);dT=vec3(1,0,0);dB=vec3(0,1,0);}} else if(id<4.5){surf=3;dDepth=.055;dStr=1.0; float ang0=atan(p.y-3.1,p.x); float pzN=-5.6+clamp(round((p.z+5.6)/3.9),0.,2.)*3.9; duv=vec2(ang0*3.2,p.z-pzN); dT=vec3(-sin(ang0),cos(ang0),0.);dB=vec3(0,0,1);} else if(id>4.5&&id<5.5){surf=6;dDepth=uDisp;dStr=uNormStr; vec3 hp=p-vec3(0.,2.35,-2.2); if(abs(n.y)>.65){duv=hp.xz*uTexScale;} else if(abs(n.x)>abs(n.z)){duv=vec2(hp.z,hp.y)*uTexScale;dT=vec3(0,0,1);dB=vec3(0,1,0);} else{duv=vec2(hp.x,hp.y)*uTexScale;dT=vec3(1,0,0);dB=vec3(0,1,0);}} else if(id>5.5&&id<8.5){dDepth=.045;dStr=.5; if(abs(n.y)>.7){surf=5;duv=p.xz;} else{surf=4; if(abs(n.x)>abs(n.z)){duv=vec2(p.z,p.y);dT=vec3(0,0,1);dB=vec3(0,1,0);} else{duv=vec2(p.x,p.y);dT=vec3(1,0,0);dB=vec3(0,1,0);}}} if(surf>=0){ float fade=exp(-t*.055)*(.25+.75*gFine); duv=pomUV(surf,duv,-rd,dT,dB,n,dDepth,dH); float eps=max(.012,wpp*.85); n=heightNormal(surf,duv,dT,dB,n,eps,dStr*fade*mix(.55,1.,uDetail)); } if(isFloor){ vec2 g=abs(fract(duv*.62)-.5); float grout=smoothstep(.455,.5,max(g.x,g.y)); float vein=pow(1.-abs(fbm(duv*2.6)*2.-1.),16.); float tileVar=.85+.3*hash(floor(duv*.62)); alb=(vec3(.013,.014,.018)*tileVar+vein*vec3(.011,.012,.015)); alb=mix(alb,vec3(.045,.042,.038),grout); rough=mix(.12,.9,grout); rough+=(noise(duv*48.)-.5)*.18*fineFade; }else if(id<2.5){ vec2 wp=duv; vec2 cell=vec2(wp.x*.55+floor(wp.y*.9)*.5,wp.y*.9); vec2 f=abs(fract(cell)-.5); float mortar=smoothstep(.44,.5,max(f.x,f.y)); float grain=fbm(wp*3.2); alb=vec3(.042,.040,.038)*(.6+.75*grain); alb*= .85+.3*hash(floor(cell)); alb=mix(alb,vec3(.030,.028,.026),mortar); rough=.95; }else if(id<3.5){ float vein=pow(1.-abs(fbm(vec2(duv.x*3.4,p.y*.8))*2.-1.),14.); float vein2=pow(1.-abs(fbm(vec2(duv.x*4.5,p.y*1.3)+3.)*2.-1.),12.); alb=vec3(.038,.038,.046)+vein*vec3(.085,.085,.095)+vein2*vec3(.045,.04,.03); rough=.26; float collar=smoothstep(.05,.015,abs(abs(p.y-1.05)-.09)); collar=max(collar,smoothstep(.05,.015,abs(abs(p.y-5.55)-.09))); float brush=.85+.3*noise(vec2(duv.x*22.,p.y*160.))*fineFade; alb=mix(alb,vec3(.62,.42,.13)*brush,collar); metal=collar;rough=mix(rough,.34,collar); }else if(id<4.5){ float ang=duv.x/3.2; float stone=fract(duv.x*1.6875); float joint=smoothstep(.06,.0,min(stone,1.-stone)); float grain=fbm(duv*vec2(2.2,3.5)); alb=vec3(.048,.044,.040)*(.6+.8*grain); alb*=.82+.36*hash(vec2(floor(duv.x*1.6875),0.)); alb*=1.-joint*.35; rough=.92; }else if(id<5.5){ alb=uAlb;rough=uRough;metal=uMetal;emis=uEmisC*uEmis; if(uPattern==1){float v=pow(1.-abs(fbm(duv*2.2)*2.-1.),12.); alb=mix(alb,alb*2.6+vec3(.05),v*.8);} else if(uPattern==2){alb*= .55+.9*fbm(duv*3.);} else if(uPattern==3){vec2 g=abs(fract(duv*.8)-.5); float gr=smoothstep(.44,.5,max(g.x,g.y)); alb=mix(alb,vec3(.05,.048,.045),gr);rough=mix(rough,.92,gr);} else if(uPattern==4){alb*= .85+.3*noise(vec2(duv.x*8.,duv.y*120.))*fineFade;} else if(uPattern==5){float v=pow(1.-abs(fbm(duv*1.7+2.)*2.-1.),6.); alb=mix(alb,alb*1.9+vec3(.01,.05,.02),v*.7);} else if(uPattern==6){alb*=1.15;} }else if(id<8.5){ float grain=fbm(duv*2.6+p.y); alb=vec3(.040,.040,.048)*(.7+.6*grain);rough=.3; float inlay=smoothstep(.03,.008,abs(p.y-.52)); alb=mix(alb,vec3(.62,.42,.13),inlay);metal=inlay;rough=mix(rough,.3,inlay); }else if(id<29.5){ int k=int(id-10.)%4; alb=k==0?vec3(.008,.20,.10):k==1?vec3(.42,.15,.01):k==2?vec3(.65):vec3(.40,.08,.15); metal=k==2?1.:0.;rough=k==2?.10:.16; emis=alb*.30; }else{ vec2 gp=vec2(p.x*1.9,p.y*1.45); vec2 ip=floor(gp),fp=fract(gp); float f1=8.,f2=8.;vec2 cid=vec2(0.); for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){ vec2 g=vec2(float(i),float(j)); vec2 o=vec2(hash(ip+g),hash(ip+g+19.)); float dd=length(g+o-fp); if(dd<f1){f2=f1;f1=dd;cid=ip+g;}else if(dd<f2)f2=dd; } float lead=smoothstep(.055+wpp*1.4,.02,f2-f1); float h=hash(cid); vec3 gc=h<.3?vec3(.01,.08,.55):h<.55?vec3(.38,.02,.30):h<.78?vec3(.62,.26,.02):vec3(.01,.30,.28); gc*= .8+.45*noise(gp*6.)*(.4+.6*fineFade); float frame=smoothstep(.10,.04,min(1.85-abs(p.x),2.55-abs(p.y-3.9))); alb=mix(gc*.25,vec3(.012),lead); alb=mix(alb,vec3(.20,.13,.05),frame); emis=mix(gc*.85,vec3(0.),lead)*(1.-frame); rough=mix(.35,.5,frame);metal=frame*.8; } vec3 V=-rd; vec3 dn=fwidth(n); float nVar=dot(dn,dn); vec3 dg=fwidth(nGeom); float edge=clamp(length(dg)*2.2,0.,1.); float roughAA=clamp(sqrt(rough*rough+nVar*.55+edge*edge*.10),.045,1.); float specDamp=1.-edge*.45; float ndv=max(dot(n,V),0.); float fres=pow(1.-ndv,5.); vec3 F0=mix(vec3(.04),alb,metal); vec3 F=F0+(1.-F0)*fres; vec3 L=normalize(vec3(sin(uKey+.56)*.85,.75,-cos(uKey+.56)*.85)); float sh=shadow(p+n*.03,L); float dif=max(dot(n,L),0.); vec3 H=normalize(L+V); float spec=pow(max(dot(n,H),0.),mix(10.,320.,1.-roughAA))*(1.-roughAA*.75)*specDamp; float ao=contactAO(p,n); if(surf>=0){ao*=mix(.58,1.,clamp(dH,0.,1.)); sh*=grooveShadow(surf,duv,dH,dT,dB,n,L,dDepth);} vec3 direct=alb*(vec3(.05,.055,.075)+vec3(1.05,.92,.78)*dif*sh*1.15)*ao +spec*F*sh*2.2; vec3 hyb=direct; vec3 bleed=vec3(0.); for(int i=0;i<3;i++){ vec3 op=orbPos(i,T),oc=orbCol(i); vec3 lv=op-p;float dist=length(lv);lv/=dist; float att=4.2*uOrbInt/(1.+dist*dist*.5); float wrap=clamp((dot(n,lv)+.45)/1.45,0.,1.); hyb+=alb*oc*wrap*att*.62*ao; bleed+=oc*att*.22*(.3+.7*wrap); vec3 H2=normalize(lv+V); hyb+=oc*pow(max(dot(n,H2),0.),mix(12.,260.,1.-roughAA))*att*.55*F*3.*specDamp; } hyb+=alb*bleed*ao; vec3 gv=normalize(vec3(0.,3.9,-7.8)-p); float gdist=length(vec3(0.,3.9,-7.8)-p); hyb+=alb*vec3(.45,.30,.65)*clamp(dot(n,gv),0.,1.)*2.6/(1.+gdist*gdist*.12)*ao; vec3 rdir=reflect(rd,n); vec3 env=mix(vec3(.012,.010,.016),vec3(.10,.13,.20),smoothstep(-.4,.8,rdir.y)); env+=vec3(.5,.35,.15)*pow(max(dot(rdir,L),0.),6.)*.6; hyb+=env*F*(1.-roughAA*.72)*2.4*specDamp; if(isFloor){ vec2 rp=p.xz-vec2(0.,-2.2); float streak=exp(-abs(rp.x)*2.6)*exp(-max(rp.y,0.)*.55)*step(0.,rp.y); hyb+=vec3(.10,.45,.70)*streak*.55*(.5+.5*noise(p.xz*7.)*fineFade); for(int i=0;i<3;i++){ vec3 op=orbPos(i,T); vec2 d2=p.xz-op.xz; float s2=exp(-abs(d2.x)*3.2)*exp(-abs(d2.y)*.8); hyb+=orbCol(i)*s2*.20*uOrbInt; } } if(id>4.5&&id<5.5){ vec3 iri=.5+.5*cos(6.283*(fres*1.7+ndv*.6+vec3(0.,.33,.67))); float spark=pow(noise(p.xy*9.+p.z*7.),10.)*.35*fineFade*specDamp; hyb+=iri*uIrid*(.03+fres*1.15)+vec3(.7,.9,1.)*spark*(.3+fres); float back=pow(clamp(dot(rd,L),0.,1.),3.); hyb+=(uAlb*2.+vec3(.05))*back*uSSS*1.4; vec3 Hc=normalize(L+V); float clear=pow(max(dot(nGeom,Hc),0.),420.)*uClear*specDamp; hyb+=clear*vec3(1.,.96,.9)*sh*1.6; direct+=iri*uIrid*(.04+fres*.8)+clear*vec3(1.,.96,.9)*sh; } col=mix(direct,hyb,uMix); col+=emis*mix(.45,1.,uMix); col=mix(col,vec3(.010,.010,.020),1.-exp(-t*.020)); } for(int i=0;i<3;i++){ vec3 op=orbPos(i,T);vec3 oc=orbCol(i); vec3 to=op-ro;float tt=dot(to,rd); if(tt>0.&&(!hit||tt<t)){ float dd=length(ro+rd*tt-op); float core=smoothstep(.16,.10,dd); col+=oc*uOrbInt*(core*2.6+exp(-dd*dd*16.)*.9+exp(-dd*2.2)*.14*mix(.25,1.,uMix)); col+=vec3(1.)*core*.7; } } vec2 q=gl_FragCoord.xy/R; col*= .72+.28*pow(16.*q.x*q.y*(1.-q.x)*(1.-q.y),.28); col*=1.55; col=col/(col+.62)*1.18; col=pow(clamp(col,0.,1.),vec3(.4545)); float lum=dot(col,vec3(.299,.587,.114)); col=mix(vec3(lum),col,1.12); O=vec4(clamp(col,0.,1.),1.); }`;
+// Deferred parallel compile: shell paints instantly, shader compiles in idle.
+let pr=null,uClose,uR,uT,uMix,uSteps,uCam,uDetail,uPom;const UU={};let glReady=false,compileStarted=false,wantStart=false;
+const startEl=document.getElementById('start');
+function beginCompile(){
+ if(compileStarted)return;compileStarted=true;
+ gl=cv.getContext('webgl2',{powerPreference:'high-performance',depth:false,stencil:false,antialias:false});
+ if(!gl){startEl.innerHTML='WebGL2 unavailable<small>try a current Chrome/Edge/Firefox</small>';return;}
+ const ext=gl.getExtension('KHR_parallel_shader_compile');
+ const mk=(type,src)=>{const sh2=gl.createShader(type);gl.shaderSource(sh2,src);gl.compileShader(sh2);return sh2;};
+ pr=gl.createProgram();gl.attachShader(pr,mk(gl.VERTEX_SHADER,VS));gl.attachShader(pr,mk(gl.FRAGMENT_SHADER,FS));
+ gl.linkProgram(pr);
+ const done=()=>{
+  if(!gl.getProgramParameter(pr,gl.LINK_STATUS)){startEl.innerHTML='Shader error<small>'+gl.getProgramInfoLog(pr)+'</small>';return;}
+  gl.useProgram(pr);
+  const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+  const U=n=>gl.getUniformLocation(pr,n);
+  uClose=U('uClose');uR=U('R');uT=U('T');uMix=U('uMix');uSteps=U('uSteps');uCam=U('uCam');uDetail=U('uDetail');uPom=U('uPom');
+  ['uShape','uPattern','uAlb','uEmisC','uMetal','uRough','uNormStr','uDisp','uTexScale','uIrid','uSSS','uClear','uEmis','uOrbInt','uHue','uKey'].forEach(n=>UU[n]=U(n));
+  glReady=true;resize();
+  if(wantStart)startDemo();
+  else startEl.innerHTML='\u25B6 START DEMO<small>ready \u2014 starts low-res, climbs only if your machine is happy</small>';
+ };
+ if(ext){const poll=()=>{if(gl.getProgramParameter(pr,ext.COMPLETION_STATUS_KHR))done();else setTimeout(poll,16);};poll();}
+ else setTimeout(done,0);
 }
-vec3 orbPos(int i,float t){
- if(i==0)return vec3(sin(t*.45)*2.7,3.1+sin(t*.7)*.8,-2.2+cos(t*.38)*2.4);
- if(i==1)return vec3(cos(t*.34)*3.1,1.9+sin(t*.55+2.)*.7,-2.2+sin(t*.42)*2.6);
- return vec3(sin(t*.40+4.)*2.3,4.4+cos(t*.6)*.6,-3.2+cos(t*.30)*2.2);
-}
-vec3 orbCol(int i){vec3 c=i==0?vec3(.05,.75,1.):(i==1?vec3(1.,.12,.65):vec3(1.,.55,.08));
- if(uHue>.001){float a=uHue*6.283;float cs=cos(a),sn=sin(a);
-  c=mat3(.299+.701*cs+.168*sn,.587-.587*cs+.330*sn,.114-.114*cs-.5*sn,
-         .299-.299*cs-.328*sn,.587+.413*cs+.035*sn,.114-.114*cs+.292*sn,
-         .299-.3*cs+1.25*sn,.587-.588*cs-1.05*sn,.114+.886*cs-.203*sn)*c;}
- return max(c,0.);}
-vec3 normal(vec3 p){vec2 e=vec2(.0045+.0011*gDist,0.);float d=map(p);
- return normalize(vec3(map(p+e.xyy)-d,map(p+e.yxy)-d,map(p+e.yyx)-d));}
-// cheap soft shadow: short march toward key, gated by detail
-float shadow(vec3 p,vec3 L){
- if(uDetail<.5)return 1.;
- float res=1.,t=.06;
- for(int i=0;i<14;i++){
-   float h=map(p+L*t);
-   res=min(res,10.*h/t);
-   t+=clamp(h,.05,.45);
-   if(res<.02||t>9.)break;
- }
- return clamp(res,0.,1.);
-}
-// analytic contact AO: floor proximity + pillar bases + plinth
-float contactAO(vec3 p,vec3 n){
- float ao=.55+.45*clamp(p.y/1.4,0.,1.);            // ground darkening
- ao*= .75+.25*clamp(n.y*.5+.5,0.,1.);
- float dp=length(p.xz-vec2(0.,-2.2));
- ao*=mix(.55,1.,smoothstep(.6,2.4,dp));            // under crystal/plinth
- return ao;
-}
-
-// ===== surface detail: procedural heightfields -> normal maps + POM displacement =====
-// Height ~1 = surface top, lower = recessed groove/pit. Simple beveled mesh,
-// complex surface: detail lives in shading, gated by the quality ladder.
-float hFloor(vec2 uv){
- vec2 cell=floor(uv*.62); vec2 g=abs(fract(uv*.62)-.5);
- float grout=smoothstep(.44,.5,max(g.x,g.y));
- float h=1.-grout*.85+(hash(cell)-.5)*.05;
- float vein=pow(1.-abs(noise(uv*2.6)*2.-1.),14.); h-=vein*.05;
- h+=(noise(uv*22.)-.5)*.035*gFine+(noise(uv*64.)-.5)*.02*gFine;
- float scr=pow(noise(vec2(uv.x*90.,uv.y*3.)),18.)+pow(noise(vec2(uv.x*3.,uv.y*90.)),18.);
- h-=scr*.07*gFine;
- h-=smoothstep(.86,.98,noise(uv*34.+7.))*.08*gFine;
- return h;
-}
-float hWall(vec2 uv){
- vec2 cell=vec2(uv.x*.55+floor(uv.y*.9)*.5,uv.y*.9);
- vec2 f=abs(fract(cell)-.5);
- float mortar=smoothstep(.44,.5,max(f.x,f.y));
- float h=1.-mortar*.8+(hash(floor(cell))-.5)*.06;
- h+=(noise(uv*16.)-.5)*.07*(.35+.65*gFine)+(noise(uv*52.)-.5)*.035*gFine;
- h-=smoothstep(.84,.97,noise(uv*30.+3.))*.09*gFine;
- h-=(noise(vec2(uv.x*44.,uv.y*5.))-.5)*.03;
- return h;
-}
-float hPillar(vec2 uv){
- float vein=pow(1.-abs(noise(vec2(uv.x*3.4,uv.y*.8))*2.-1.),14.);
- float vein2=pow(1.-abs(noise(vec2(uv.x*4.5,uv.y*1.3)+3.)*2.-1.),12.);
- float h=1.-vein*.10-vein2*.07;
- h+=(noise(uv*vec2(26.,18.))-.5)*.03*gFine;
- float shaft=smoothstep(1.15,1.35,uv.y)*smoothstep(5.45,5.25,uv.y);
- h-=shaft*(.5+.5*sin(uv.x*34.))*.045;
- float collar=max(smoothstep(.14,.05,abs(uv.y-1.05)),smoothstep(.14,.05,abs(uv.y-5.55)));
- h=mix(h,1.02+sin(uv.y*280.)*.018*gFine,collar);
- h-=smoothstep(.03,.0,abs(abs(uv.y-1.05)-.14))*.10;
- h-=smoothstep(.03,.0,abs(abs(uv.y-5.55)-.14))*.10;
- return h;
-}
-float hArch(vec2 uv){
- float stone=fract(uv.x*1.6875);
- float joint=smoothstep(.10,.0,min(stone,1.-stone));
- float h=1.-joint*.75+(hash(vec2(floor(uv.x*1.6875),0.))-.5)*.05;
- h-=smoothstep(.035,.0,abs(abs(uv.y)-.17))*.22;
- h-=smoothstep(.03,.0,abs(abs(uv.y)-.30))*.16;
- h+=(noise(uv*vec2(14.,22.))-.5)*.06*(.35+.65*gFine)+(noise(uv*48.)-.5)*.03*gFine;
- h-=smoothstep(.85,.97,noise(uv*36.+11.))*.08*gFine;
- return h;
-}
-float hPlinth(vec2 uv){
- float h=1.+(noise(uv*20.)-.5)*.05*(.35+.65*gFine)+(noise(uv*58.)-.5)*.025*gFine;
- h-=smoothstep(.035,.0,abs(uv.y-.52))*.35;
- h-=smoothstep(.87,.98,noise(uv*32.+5.))*.06*gFine;
- return h;
-}
-float hStone(vec2 uv){
- float h=1.+(noise(uv*20.)-.5)*.05*(.35+.65*gFine)+(noise(uv*58.)-.5)*.025*gFine;
- h-=smoothstep(.87,.98,noise(uv*32.+5.))*.06*gFine;
- return h;
-}
-float hHero(vec2 uv){
- if(uPattern==0)return 1.;
- if(uPattern==1){float v=pow(1.-abs(noise(uv*2.2)*2.-1.),12.);
-   float v2=pow(1.-abs(noise(uv*3.6+4.)*2.-1.),10.);
-   return 1.-v*.10-v2*.06+(noise(uv*30.)-.5)*.025*gFine;}
- if(uPattern==2)return 1.+(noise(uv*9.)-.5)*.10+(noise(uv*34.)-.5)*.04*gFine
-   -smoothstep(.84,.97,noise(uv*22.+3.))*.09*gFine;
- if(uPattern==3){vec2 g=abs(fract(uv*.8)-.5);
-   return 1.-smoothstep(.42,.5,max(g.x,g.y))*.85+(noise(uv*40.)-.5)*.02*gFine;}
- if(uPattern==4)return 1.+sin(uv.y*220.)*.02*gFine+(noise(vec2(uv.x*6.,uv.y*90.))-.5)*.03*gFine;
- if(uPattern==5){float v=pow(1.-abs(noise(uv*1.7+2.)*2.-1.),6.);
-   return 1.-v*.04+(noise(uv*18.)-.5)*.015*gFine;}
- return 1.+(noise(uv*60.)-.5)*.008*gFine; // chrome: near-flat
-}
-float surfH(int s,vec2 uv){
- if(s==6)return hHero(uv);
- if(s==0)return hFloor(uv); if(s==1)return hWall(uv);
- if(s==2)return hPillar(uv); if(s==3)return hArch(uv);
- if(s==4)return hPlinth(uv); return hStone(uv);
-}
-vec2 pomUV(int s,vec2 uv,vec3 V,vec3 T,vec3 B,vec3 n,float depth,out float hOut){
- hOut=surfH(s,uv);
- if(uPom<=0)return uv;
- vec3 vt=vec3(dot(V,T),dot(V,B),max(dot(V,n),.10));
- vec2 delta=(vt.xy/vt.z)*depth/float(uPom);
- float layer=1.,dl=1./float(uPom);
- vec2 cur=uv,prev=uv; float h=hOut,ph=h;
- for(int i=0;i<16;i++){
-   if(i>=uPom||layer<=h)break;
-   prev=cur;ph=h;cur-=delta;h=surfH(s,cur);layer-=dl;
- }
- float after=h-layer,before=ph-(layer+dl);
- float w=clamp(after/max(after-before,.0001),0.,1.);
- vec2 hit=mix(cur,prev,w);
- hOut=surfH(s,hit);
- return hit;
-}
-float grooveShadow(int s,vec2 uv,float h,vec3 T,vec3 B,vec3 n,vec3 L,float depth){
- if(uPom<6)return 1.;
- vec3 lt=vec3(dot(L,T),dot(L,B),dot(L,n));
- if(lt.z<.03)return .65;
- float occ=0.;
- for(int i=1;i<=4;i++){
-   float f=float(i)/4.;
-   vec2 q=uv+(lt.xy/lt.z)*depth*f*1.6;
-   float need=h+(1.-h)*f;
-   occ=max(occ,smoothstep(need,need+.25,surfH(s,q)));
- }
- return 1.-occ*.55;
-}
-vec3 heightNormal(int s,vec2 uv,vec3 T,vec3 B,vec3 n,float eps,float strength){
- float dx=surfH(s,uv+vec2(eps,0.))-surfH(s,uv-vec2(eps,0.));
- float dy=surfH(s,uv+vec2(0.,eps))-surfH(s,uv-vec2(0.,eps));
- vec2 grad=vec2(dx,dy)/(2.*eps);
- return normalize(n-(T*grad.x+B*grad.y)*strength);
-}
-void main(){
- vec2 uv=(2.*gl_FragCoord.xy-R)/R.y;
- float yaw=uCam.x,pitch=uCam.y;
- vec3 ro=vec3(sin(yaw)*8.4,3.3+pitch*3.2,-2.2+cos(yaw)*8.4);
- ro.x=clamp(ro.x,-5.6,5.6);ro.z=min(ro.z,5.4);ro.y=clamp(ro.y,1.2,6.4);
- vec3 fw=normalize(vec3(0.,2.6,-2.4)-ro);
- if(uClose>.5){ro=vec3(2.35,1.25,1.9);fw=normalize(vec3(-1.6,.75,-3.2)-ro);}
- vec3 rt=normalize(cross(fw,vec3(0,1,0))),up=cross(rt,fw);
- vec3 rd=normalize(fw*1.7+uv.x*rt+uv.y*up);
- float t=0.;bool hit=false;
- for(int i=0;i<64;i++){ if(i>=uSteps)break;
-   vec3 p=ro+rd*t; float d=map(p);
-   if(d<.0015*t+.0008){hit=true;break;}
-   t+=max(d*.9,.01); if(t>34.)break;
- }
- vec3 col=vec3(.008,.008,.016);
- if(hit){
-   vec3 p=ro+rd*t; float id=gId; gDist=t; vec3 n=normal(p); vec3 nGeom=n;
-   float wpp=t*1.18/R.y; // world units per pixel
-   gFine=exp(-wpp*30.);  // fine detail fades before it can sparkle
-   float fineFade=gFine;
-   vec3 alb=vec3(.1);float rough=.7,metal=0.;vec3 emis=vec3(0.);
-   bool isFloor=(id<1.5&&n.y>.6);
-   int surf=-1; vec2 duv=vec2(0.); vec3 dT=vec3(1,0,0),dB=vec3(0,0,1);
-   float dDepth=.05,dStr=.9,dH=1.;
-   if(isFloor){surf=0;duv=p.xz;dDepth=.060;dStr=.55;}
-   else if(id<2.5){surf=1;dDepth=.055;dStr=.8;
-     if(abs(n.x)>.5){duv=vec2(p.z,p.y);dT=vec3(0,0,1);dB=vec3(0,1,0);}
-     else if(n.y<-.6){duv=p.xz;}
-     else{duv=vec2(p.x,p.y);dT=vec3(1,0,0);dB=vec3(0,1,0);}}
-   else if(id<3.5){surf=2;dDepth=.038;dStr=.8;
-     if(abs(n.y)>.7){duv=p.xz;}
-     else if(abs(n.x)>abs(n.z)){duv=vec2(p.z,p.y);dT=vec3(0,0,1);dB=vec3(0,1,0);}
-     else{duv=vec2(p.x,p.y);dT=vec3(1,0,0);dB=vec3(0,1,0);}}
-   else if(id<4.5){surf=3;dDepth=.055;dStr=1.0;
-     float ang0=atan(p.y-3.1,p.x);
-     float pzN=-5.6+clamp(round((p.z+5.6)/3.9),0.,2.)*3.9;
-     duv=vec2(ang0*3.2,p.z-pzN);
-     dT=vec3(-sin(ang0),cos(ang0),0.);dB=vec3(0,0,1);}
-   else if(id>4.5&&id<5.5){surf=6;dDepth=uDisp;dStr=uNormStr;
-     vec3 hp=p-vec3(0.,2.35,-2.2);
-     if(abs(n.y)>.65){duv=hp.xz*uTexScale;}
-     else if(abs(n.x)>abs(n.z)){duv=vec2(hp.z,hp.y)*uTexScale;dT=vec3(0,0,1);dB=vec3(0,1,0);}
-     else{duv=vec2(hp.x,hp.y)*uTexScale;dT=vec3(1,0,0);dB=vec3(0,1,0);}}
-   else if(id>5.5&&id<8.5){dDepth=.045;dStr=.5;
-     if(abs(n.y)>.7){surf=5;duv=p.xz;}
-     else{surf=4;
-       if(abs(n.x)>abs(n.z)){duv=vec2(p.z,p.y);dT=vec3(0,0,1);dB=vec3(0,1,0);}
-       else{duv=vec2(p.x,p.y);dT=vec3(1,0,0);dB=vec3(0,1,0);}}}
-   if(surf>=0){
-     float fade=exp(-t*.055)*(.25+.75*gFine);
-     duv=pomUV(surf,duv,-rd,dT,dB,n,dDepth,dH);
-     float eps=max(.012,wpp*.85); // gradient averaged over the pixel footprint
-     n=heightNormal(surf,duv,dT,dB,n,eps,dStr*fade*mix(.55,1.,uDetail));
-   }
-   if(isFloor){ // polished black tile, grout, faint veins
-     vec2 g=abs(fract(duv*.62)-.5);
-     float grout=smoothstep(.455,.5,max(g.x,g.y));
-     float vein=pow(1.-abs(fbm(duv*2.6)*2.-1.),16.);
-     float tileVar=.85+.3*hash(floor(duv*.62));
-     alb=(vec3(.013,.014,.018)*tileVar+vein*vec3(.011,.012,.015));
-     alb=mix(alb,vec3(.045,.042,.038),grout);
-     rough=mix(.12,.9,grout);
-     rough+=(noise(duv*48.)-.5)*.18*fineFade;
-   }else if(id<2.5){ // ashlar stone walls / ceiling
-     vec2 wp=duv;
-     vec2 cell=vec2(wp.x*.55+floor(wp.y*.9)*.5,wp.y*.9);
-     vec2 f=abs(fract(cell)-.5);
-     float mortar=smoothstep(.44,.5,max(f.x,f.y));
-     float grain=fbm(wp*3.2);
-     alb=vec3(.042,.040,.038)*(.6+.75*grain);
-     alb*= .85+.3*hash(floor(cell));
-     alb=mix(alb,vec3(.030,.028,.026),mortar);
-     rough=.95;
-   }else if(id<3.5){ // dark marble pillar + brushed gold collars
-     float vein=pow(1.-abs(fbm(vec2(duv.x*3.4,p.y*.8))*2.-1.),14.);
-     float vein2=pow(1.-abs(fbm(vec2(duv.x*4.5,p.y*1.3)+3.)*2.-1.),12.);
-     alb=vec3(.038,.038,.046)+vein*vec3(.085,.085,.095)+vein2*vec3(.045,.04,.03);
-     rough=.26;
-     float collar=smoothstep(.05,.015,abs(abs(p.y-1.05)-.09));
-     collar=max(collar,smoothstep(.05,.015,abs(abs(p.y-5.55)-.09)));
-     float brush=.85+.3*noise(vec2(duv.x*22.,p.y*160.))*fineFade;
-     alb=mix(alb,vec3(.62,.42,.13)*brush,collar);
-     metal=collar;rough=mix(rough,.34,collar);
-   }else if(id<4.5){ // arch: voussoir stones + molding groove
-     float ang=duv.x/3.2;
-     float stone=fract(duv.x*1.6875);
-     float joint=smoothstep(.06,.0,min(stone,1.-stone));
-     float grain=fbm(duv*vec2(2.2,3.5));
-     alb=vec3(.048,.044,.040)*(.6+.8*grain);
-     alb*=.82+.36*hash(vec2(floor(duv.x*1.6875),0.));
-     alb*=1.-joint*.35;
-     rough=.92;
-   }else if(id<5.5){ // hero: PBR editor material + pattern
-     alb=uAlb;rough=uRough;metal=uMetal;emis=uEmisC*uEmis;
-     if(uPattern==1){float v=pow(1.-abs(fbm(duv*2.2)*2.-1.),12.);
-       alb=mix(alb,alb*2.6+vec3(.05),v*.8);}
-     else if(uPattern==2){alb*= .55+.9*fbm(duv*3.);}
-     else if(uPattern==3){vec2 g=abs(fract(duv*.8)-.5);
-       float gr=smoothstep(.44,.5,max(g.x,g.y));
-       alb=mix(alb,vec3(.05,.048,.045),gr);rough=mix(rough,.92,gr);}
-     else if(uPattern==4){alb*= .85+.3*noise(vec2(duv.x*8.,duv.y*120.))*fineFade;}
-     else if(uPattern==5){float v=pow(1.-abs(fbm(duv*1.7+2.)*2.-1.),6.);
-       alb=mix(alb,alb*1.9+vec3(.01,.05,.02),v*.7);}
-     else if(uPattern==6){alb*=1.15;}
-   }else if(id<8.5){ // plinth dark stone + gold inlay line
-     float grain=fbm(duv*2.6+p.y);
-     alb=vec3(.040,.040,.048)*(.7+.6*grain);rough=.3;
-     float inlay=smoothstep(.03,.008,abs(p.y-.52));
-     alb=mix(alb,vec3(.62,.42,.13),inlay);metal=inlay;rough=mix(rough,.3,inlay);
-   }else if(id<29.5){ // clones jade/amber/chrome/rose
-     int k=int(id-10.)%4;
-     alb=k==0?vec3(.008,.20,.10):k==1?vec3(.42,.15,.01):k==2?vec3(.65):vec3(.40,.08,.15);
-     metal=k==2?1.:0.;rough=k==2?.10:.16;
-     emis=alb*.30;
-   }else{ // voronoi stained glass + lead came + bronze frame
-     vec2 gp=vec2(p.x*1.9,p.y*1.45);
-     vec2 ip=floor(gp),fp=fract(gp);
-     float f1=8.,f2=8.;vec2 cid=vec2(0.);
-     for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
-       vec2 g=vec2(float(i),float(j));
-       vec2 o=vec2(hash(ip+g),hash(ip+g+19.));
-       float dd=length(g+o-fp);
-       if(dd<f1){f2=f1;f1=dd;cid=ip+g;}else if(dd<f2)f2=dd;
-     }
-     float lead=smoothstep(.055+wpp*1.4,.02,f2-f1);
-     float h=hash(cid);
-     vec3 gc=h<.3?vec3(.01,.08,.55):h<.55?vec3(.38,.02,.30):h<.78?vec3(.62,.26,.02):vec3(.01,.30,.28);
-     gc*= .8+.45*noise(gp*6.)*(.4+.6*fineFade);
-     float frame=smoothstep(.10,.04,min(1.85-abs(p.x),2.55-abs(p.y-3.9)));
-     alb=mix(gc*.25,vec3(.012),lead);
-     alb=mix(alb,vec3(.20,.13,.05),frame);
-     emis=mix(gc*.85,vec3(0.),lead)*(1.-frame);
-     rough=mix(.35,.5,frame);metal=frame*.8;
-   }
-   vec3 V=-rd;
-   // specular AA: normal variance -> roughness (Kaplanyan/Toksvig style)
-   vec3 dn=fwidth(n);
-   float nVar=dot(dn,dn);
-   vec3 dg=fwidth(nGeom);
-   float edge=clamp(length(dg)*2.2,0.,1.); // bevel/silhouette curvature
-   float roughAA=clamp(sqrt(rough*rough+nVar*.55+edge*edge*.10),.045,1.);
-   float specDamp=1.-edge*.45;             // bevel highlight rolloff
-   float ndv=max(dot(n,V),0.);
-   float fres=pow(1.-ndv,5.);
-   vec3 F0=mix(vec3(.04),alb,metal);
-   vec3 F=F0+(1.-F0)*fres;
-   // key light (warm, from glass side) + cool fill
-   vec3 L=normalize(vec3(sin(uKey+.56)*.85,.75,-cos(uKey+.56)*.85));
-   float sh=shadow(p+n*.03,L);
-   float dif=max(dot(n,L),0.);
-   vec3 H=normalize(L+V);
-   float spec=pow(max(dot(n,H),0.),mix(10.,320.,1.-roughAA))*(1.-roughAA*.75)*specDamp;
-   float ao=contactAO(p,n);
-   if(surf>=0){ao*=mix(.58,1.,clamp(dH,0.,1.));
-     sh*=grooveShadow(surf,duv,dH,dT,dB,n,L,dDepth);}
-   vec3 direct=alb*(vec3(.05,.055,.075)+vec3(1.05,.92,.78)*dif*sh*1.15)*ao
-              +spec*F*sh*2.2;
-   // ---- hybrid bounce ----
-   vec3 hyb=direct;
-   vec3 bleed=vec3(0.);
-   for(int i=0;i<3;i++){
-     vec3 op=orbPos(i,T),oc=orbCol(i);
-     vec3 lv=op-p;float dist=length(lv);lv/=dist;
-     float att=4.2*uOrbInt/(1.+dist*dist*.5);
-     float wrap=clamp((dot(n,lv)+.45)/1.45,0.,1.);
-     hyb+=alb*oc*wrap*att*.62*ao;
-     bleed+=oc*att*.22*(.3+.7*wrap);
-     vec3 H2=normalize(lv+V);
-     hyb+=oc*pow(max(dot(n,H2),0.),mix(12.,260.,1.-roughAA))*att*.55*F*3.*specDamp;
-   }
-   hyb+=alb*bleed*ao; // color bounce off the room
-   // glass light spill (analytic, from back panel)
-   vec3 gv=normalize(vec3(0.,3.9,-7.8)-p);
-   float gdist=length(vec3(0.,3.9,-7.8)-p);
-   hyb+=alb*vec3(.45,.30,.65)*clamp(dot(n,gv),0.,1.)*2.6/(1.+gdist*gdist*.12)*ao;
-   // env reflection: gradient sky/ground, roughness gated
-   vec3 rdir=reflect(rd,n);
-   vec3 env=mix(vec3(.012,.010,.016),vec3(.10,.13,.20),smoothstep(-.4,.8,rdir.y));
-   env+=vec3(.5,.35,.15)*pow(max(dot(rdir,L),0.),6.)*.6;
-   hyb+=env*F*(1.-roughAA*.72)*2.4*specDamp;
-   // floor: fake polished reflection streaks from crystal + orbs
-   if(isFloor){
-     vec2 rp=p.xz-vec2(0.,-2.2);
-     float streak=exp(-abs(rp.x)*2.6)*exp(-max(rp.y,0.)*.55)*step(0.,rp.y);
-     hyb+=vec3(.10,.45,.70)*streak*.55*(.5+.5*noise(p.xz*7.)*fineFade);
-     for(int i=0;i<3;i++){
-       vec3 op=orbPos(i,T);
-       vec2 d2=p.xz-op.xz;
-       float s2=exp(-abs(d2.x)*3.2)*exp(-abs(d2.y)*.8);
-       hyb+=orbCol(i)*s2*.20*uOrbInt;
-     }
-   }
-   // crystal thin-film + SSS backlight
-   if(id>4.5&&id<5.5){
-     vec3 iri=.5+.5*cos(6.283*(fres*1.7+ndv*.6+vec3(0.,.33,.67)));
-     float spark=pow(noise(p.xy*9.+p.z*7.),10.)*.35*fineFade*specDamp;
-     hyb+=iri*uIrid*(.03+fres*1.15)+vec3(.7,.9,1.)*spark*(.3+fres);
-     float back=pow(clamp(dot(rd,L),0.,1.),3.);
-     hyb+=(uAlb*2.+vec3(.05))*back*uSSS*1.4;      // SSS backlight through hero
-     vec3 Hc=normalize(L+V);
-     float clear=pow(max(dot(nGeom,Hc),0.),420.)*uClear*specDamp;
-     hyb+=clear*vec3(1.,.96,.9)*sh*1.6;            // clearcoat lobe
-     direct+=iri*uIrid*(.04+fres*.8)+clear*vec3(1.,.96,.9)*sh;
-   }
-   col=mix(direct,hyb,uMix);
-   col+=emis*mix(.45,1.,uMix);
-   col=mix(col,vec3(.010,.010,.020),1.-exp(-t*.020)); // depth fog
- }
- // orbs: emissive core + halo (analytic closest approach)
- for(int i=0;i<3;i++){
-   vec3 op=orbPos(i,T);vec3 oc=orbCol(i);
-   vec3 to=op-ro;float tt=dot(to,rd);
-   if(tt>0.&&(!hit||tt<t)){
-     float dd=length(ro+rd*tt-op);
-     float core=smoothstep(.16,.10,dd);
-     col+=oc*uOrbInt*(core*2.6+exp(-dd*dd*16.)*.9+exp(-dd*2.2)*.14*mix(.25,1.,uMix));
-     col+=vec3(1.)*core*.7;
-   }
- }
- // vignette
- vec2 q=gl_FragCoord.xy/R;
- col*= .72+.28*pow(16.*q.x*q.y*(1.-q.x)*(1.-q.y),.28);
- // AgX-ish filmic + gamma (single, no wash)
- col*=1.55;
- col=col/(col+.62)*1.18;
- col=pow(clamp(col,0.,1.),vec3(.4545));
- // gentle saturation restore
- float lum=dot(col,vec3(.299,.587,.114));
- col=mix(vec3(lum),col,1.12);
- O=vec4(clamp(col,0.,1.),1.);
-}`;
-function sh(type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);
- if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(s));return s;}
-const pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,VS));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,FS));
-gl.linkProgram(pr);gl.useProgram(pr);
-const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);
-gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
-gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
-const U=n=>gl.getUniformLocation(pr,n);
-const uClose=U('uClose'),uR=U('R'),uT=U('T'),uMix=U('uMix'),uSteps=U('uSteps'),uCam=U('uCam'),uDetail=U('uDetail'),uPom=U('uPom');
-const UU={};['uShape','uPattern','uAlb','uEmisC','uMetal','uRough','uNormStr','uDisp','uTexScale','uIrid','uSSS','uClear','uEmis','uOrbInt','uHue','uKey'].forEach(n=>UU[n]=U(n));
+function startDemo(){if(!glReady){wantStart=true;beginCompile();
+  startEl.innerHTML='Compiling shader\u2026<small>one-time, a few seconds on some GPUs</small>';return;}
+ startEl.remove();running=true;last=performance.now();requestAnimationFrame(frame);}
 const M={shape:0};
 const $=id=>document.getElementById(id);
 function hexRgb(h){const n=parseInt(h.slice(1),16);return[((n>>16)&255)/255,((n>>8)&255)/255,(n&255)/255].map(v=>Math.pow(v,2.2));}
-function applyMat(){
+function applyMat(){if(!glReady)return;
  gl.uniform1i(UU.uShape,M.shape);gl.uniform1i(UU.uPattern,+$('mPat').value);
  gl.uniform3fv(UU.uAlb,hexRgb($('mAlb').value));gl.uniform3fv(UU.uEmisC,hexRgb($('mEmisC').value));
  gl.uniform1f(UU.uMetal,+$('mMetal').value);gl.uniform1f(UU.uRough,+$('mRough').value);
@@ -566,14 +150,14 @@ const RUNGS=[[.45,40,0,0],[.55,48,.35,6],[.70,56,.7,10],[.85,64,1,16]];
 const still=location.search.includes('still');
 let rung=location.search.includes('hq')?3:0,running=false,visible=true,mix=1,yaw=.20,pitch=.05,drag=null;
 let frames=0,acc=0,goodSince=0,last=0,fpsShown=document.getElementById('fps');
-function resize(){
+function resize(){if(!gl)return;
  const w=wrap.clientWidth,h=wrap.clientHeight,[sc]=RUNGS[rung];
  let cw=Math.max(160,Math.floor(w*sc)),ch=Math.max(90,Math.floor(h*sc));
  const px=cw*ch; if(px>900000){const k=Math.sqrt(900000/px);cw=Math.floor(cw*k);ch=Math.floor(ch*k);}
  if(cv.width!==cw||cv.height!==ch){cv.width=cw;cv.height=ch;gl.viewport(0,0,cw,ch);}
 }
 function frame(now){
- if(!running||!visible)return;
+ if(!running||!visible||!glReady)return;
  requestAnimationFrame(frame);
  const dt=now-last;last=now;
  if(dt>0&&dt<250){frames++;acc+=dt;
@@ -592,7 +176,9 @@ function frame(now){
  gl.uniform1f(uDetail,RUNGS[rung][2]);gl.uniform1i(uPom,RUNGS[rung][3]);applyMat();
  gl.drawArrays(gl.TRIANGLES,0,3);
 }
-document.getElementById('start').onclick=e=>{e.currentTarget.remove();running=true;last=performance.now();requestAnimationFrame(frame);};
+startEl.onclick=startDemo;
+// compile in idle after first paint so the shell is instant
+setTimeout(()=>{if(window.requestIdleCallback)requestIdleCallback(beginCompile,{timeout:2000});else beginCompile();},350);
 document.addEventListener('visibilitychange',()=>{visible=!document.hidden&&inView;if(visible&&running){last=performance.now();requestAnimationFrame(frame);}});
 let inView=true;
 new IntersectionObserver(en=>{inView=en[0].isIntersecting;visible=inView&&!document.hidden;
