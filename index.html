@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- LIGHTING-DEMO v2.2.0 -->
+<!-- LIGHTING-DEMO v2.3.0 -->
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Lighting for the Metaverse — demo</title>
@@ -16,18 +16,57 @@ button{background:#1a1a28;color:#eee;border:1px solid #444;border-radius:999px;p
 button.on{background:#6d28d9;border-color:#a78bfa}
 input[type=range]{accent-color:#8b5cf6}
 #fps{color:#9f9;font-variant-numeric:tabular-nums;font-size:14px}
+#ed{position:absolute;top:10px;right:10px;width:252px;max-height:calc(100% - 20px);overflow:auto;background:rgba(10,10,18,.88);border:1px solid #444;border-radius:12px;padding:12px;font-size:12px;backdrop-filter:blur(6px)}
+#ed h2{margin:0 0 8px;font-size:13px;letter-spacing:.08em}
+#ed .row{display:flex;align-items:center;gap:7px;margin:5px 0}
+#ed label{flex:0 0 86px;color:#bbb}
+#ed input[type=range]{flex:1;min-width:0}
+#ed input[type=color]{width:38px;height:22px;border:0;background:none;padding:0}
+#ed select{flex:1;background:#1a1a28;color:#eee;border:1px solid #444;border-radius:6px;padding:4px}
+#ed .btns{display:flex;gap:5px;flex-wrap:wrap;margin:6px 0}
+#ed button{padding:5px 9px;font-size:11px}
+#ed .sec{color:#8b5cf6;font-weight:700;margin:10px 0 2px;letter-spacing:.06em}
+@media(max-width:700px){#ed{width:200px}}
 </style></head><body>
 <header><h1>LIGHTING FOR THE METAVERSE.</h1>
 <p>Cheapest realtime lighting that still looks expensive. Drag to orbit. Nothing runs until you press start.</p></header>
 <div id="wrap"><canvas id="c"></canvas>
-<button id="start">▶ START DEMO<small>starts low-res, climbs only if your machine is happy</small></button></div>
+<button id="start">▶ START DEMO<small>starts low-res, climbs only if your machine is happy</small></button>
+<div id="ed">
+<h2>MATERIAL TEST ROOM</h2>
+<div class="btns" id="shapes">
+<button data-shape="0" class="on">◆ Diamond</button><button data-shape="1">■ Cube</button><button data-shape="2">● Sphere</button>
+</div>
+<div class="btns" id="presets"></div>
+<div class="row"><label>Albedo</label><input type="color" id="mAlb" value="#1a5f8a"></div>
+<div class="row"><label>Pattern</label><select id="mPat">
+<option value="0">None</option><option value="1" selected>Marble</option><option value="2">Stone</option>
+<option value="3">Tile</option><option value="4">Gold</option><option value="5">Jade</option><option value="6">Chrome</option>
+</select></div>
+<div class="row"><label>Metallic</label><input type="range" id="mMetal" min="0" max="1" step=".01" value="0"></div>
+<div class="row"><label>Roughness</label><input type="range" id="mRough" min=".03" max="1" step=".01" value=".18"></div>
+<div class="row"><label>Normal str</label><input type="range" id="mNorm" min="0" max="2" step=".01" value=".8"></div>
+<div class="row"><label>Displacement</label><input type="range" id="mDisp" min="0" max=".14" step=".002" value=".04"></div>
+<div class="row"><label>Texture scale</label><input type="range" id="mScale" min=".4" max="4" step=".05" value="1.4"></div>
+<div class="row"><label>Iridescence</label><input type="range" id="mIrid" min="0" max="1" step=".01" value=".55"></div>
+<div class="row"><label>SSS</label><input type="range" id="mSSS" min="0" max="1" step=".01" value=".35"></div>
+<div class="row"><label>Clearcoat</label><input type="range" id="mClear" min="0" max="1" step=".01" value=".4"></div>
+<div class="row"><label>Emissive</label><input type="color" id="mEmisC" value="#0a3d66"><input type="range" id="mEmis" min="0" max="2" step=".01" value=".35"></div>
+<div class="sec">LIGHTING</div>
+<div class="row"><label>Orb intensity</label><input type="range" id="lOrb" min="0" max="2.5" step=".01" value="1"></div>
+<div class="row"><label>Orb hue shift</label><input type="range" id="lHue" min="0" max="1" step=".01" value="0"></div>
+<div class="row"><label>Key angle</label><input type="range" id="lKey" min="-1.6" max="1.6" step=".01" value="0"></div>
+<div style="color:#777;margin-top:8px">Right-click a slider to reset it.</div>
+</div>
+</div>
 <div id="bar">
 <button id="bA">A · Direct only</button><button id="bB" class="on">B · Hybrid bounce</button>
 <input id="mix" type="range" min="0" max="100" value="100" aria-label="Hybrid blend">
-<span id="fps">paused</span><span style="color:#777">LIGHTING-DEMO v2.2.0</span>
+<span id="fps">paused</span><span style="color:#777">LIGHTING-DEMO v2.3.0</span>
+<button id="edToggle">Material editor</button>
 </div>
 <script>
-const VERSION="LIGHTING-DEMO v2.2.0";
+const VERSION="LIGHTING-DEMO v2.3.0";
 const cv=document.getElementById('c'),wrap=document.getElementById('wrap');
 const gl=cv.getContext('webgl2',{powerPreference:'high-performance',depth:false,stencil:false,antialias:false});
 const VS=`#version 300 es
@@ -35,6 +74,9 @@ layout(location=0) in vec2 a;void main(){gl_Position=vec4(a,0.,1.);}`;
 const FS=`#version 300 es
 precision highp float;out vec4 O;
 uniform vec2 R;uniform float T,uMix,uClose;uniform int uSteps;uniform vec2 uCam;uniform float uDetail;uniform int uPom;
+uniform int uShape,uPattern;uniform vec3 uAlb,uEmisC;
+uniform float uMetal,uRough,uNormStr,uDisp,uTexScale,uIrid,uSSS,uClear,uEmis,uOrbInt,uHue,uKey;
+float gFine=1.;float gDist=4.;
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
@@ -66,8 +108,10 @@ float map(vec3 p){
  // hero crystal, slow spin, beveled
  vec3 cp=p-vec3(0.,2.35,-2.2);
  float ca=T*.22; cp.xz=mat2(cos(ca),-sin(ca),sin(ca),cos(ca))*cp.xz;
- cp.y*=0.82;
- float dcr=sdOct(cp,1.12)-.09;
+ float dcr;
+ if(uShape==1)dcr=sdBoxR(cp,vec3(.72),.14);        // beveled cube
+ else if(uShape==2)dcr=length(cp)-.92;              // sphere
+ else{vec3 cq=cp;cq.y*=.82;dcr=sdOct(cq,1.12)-.09;} // diamond
  if(dcr<d){d=dcr;gId=5.;}
  // plinth under crystal
  float dpl=sdBoxR(p-vec3(0.,.28,-2.2),vec3(1.02,.28,1.02),.11);
@@ -90,8 +134,13 @@ vec3 orbPos(int i,float t){
  if(i==1)return vec3(cos(t*.34)*3.1,1.9+sin(t*.55+2.)*.7,-2.2+sin(t*.42)*2.6);
  return vec3(sin(t*.40+4.)*2.3,4.4+cos(t*.6)*.6,-3.2+cos(t*.30)*2.2);
 }
-vec3 orbCol(int i){return i==0?vec3(.05,.75,1.):(i==1?vec3(1.,.12,.65):vec3(1.,.55,.08));}
-vec3 normal(vec3 p){vec2 e=vec2(.008,0.);float d=map(p);
+vec3 orbCol(int i){vec3 c=i==0?vec3(.05,.75,1.):(i==1?vec3(1.,.12,.65):vec3(1.,.55,.08));
+ if(uHue>.001){float a=uHue*6.283;float cs=cos(a),sn=sin(a);
+  c=mat3(.299+.701*cs+.168*sn,.587-.587*cs+.330*sn,.114-.114*cs-.5*sn,
+         .299-.299*cs-.328*sn,.587+.413*cs+.035*sn,.114-.114*cs+.292*sn,
+         .299-.3*cs+1.25*sn,.587-.588*cs-1.05*sn,.114+.886*cs-.203*sn)*c;}
+ return max(c,0.);}
+vec3 normal(vec3 p){vec2 e=vec2(.0045+.0011*gDist,0.);float d=map(p);
  return normalize(vec3(map(p+e.xyy)-d,map(p+e.yxy)-d,map(p+e.yyx)-d));}
 // cheap soft shadow: short march toward key, gated by detail
 float shadow(vec3 p,vec3 L){
@@ -122,10 +171,10 @@ float hFloor(vec2 uv){
  float grout=smoothstep(.44,.5,max(g.x,g.y));
  float h=1.-grout*.85+(hash(cell)-.5)*.05;
  float vein=pow(1.-abs(noise(uv*2.6)*2.-1.),14.); h-=vein*.05;
- h+=(noise(uv*22.)-.5)*.035+(noise(uv*64.)-.5)*.02;
+ h+=(noise(uv*22.)-.5)*.035*gFine+(noise(uv*64.)-.5)*.02*gFine;
  float scr=pow(noise(vec2(uv.x*90.,uv.y*3.)),18.)+pow(noise(vec2(uv.x*3.,uv.y*90.)),18.);
- h-=scr*.07;
- h-=smoothstep(.86,.98,noise(uv*34.+7.))*.08;
+ h-=scr*.07*gFine;
+ h-=smoothstep(.86,.98,noise(uv*34.+7.))*.08*gFine;
  return h;
 }
 float hWall(vec2 uv){
@@ -133,8 +182,8 @@ float hWall(vec2 uv){
  vec2 f=abs(fract(cell)-.5);
  float mortar=smoothstep(.44,.5,max(f.x,f.y));
  float h=1.-mortar*.8+(hash(floor(cell))-.5)*.06;
- h+=(noise(uv*16.)-.5)*.07+(noise(uv*52.)-.5)*.035;
- h-=smoothstep(.84,.97,noise(uv*30.+3.))*.09;
+ h+=(noise(uv*16.)-.5)*.07*(.35+.65*gFine)+(noise(uv*52.)-.5)*.035*gFine;
+ h-=smoothstep(.84,.97,noise(uv*30.+3.))*.09*gFine;
  h-=(noise(vec2(uv.x*44.,uv.y*5.))-.5)*.03;
  return h;
 }
@@ -142,11 +191,11 @@ float hPillar(vec2 uv){
  float vein=pow(1.-abs(noise(vec2(uv.x*3.4,uv.y*.8))*2.-1.),14.);
  float vein2=pow(1.-abs(noise(vec2(uv.x*4.5,uv.y*1.3)+3.)*2.-1.),12.);
  float h=1.-vein*.10-vein2*.07;
- h+=(noise(uv*vec2(26.,18.))-.5)*.03;
+ h+=(noise(uv*vec2(26.,18.))-.5)*.03*gFine;
  float shaft=smoothstep(1.15,1.35,uv.y)*smoothstep(5.45,5.25,uv.y);
  h-=shaft*(.5+.5*sin(uv.x*34.))*.045;
  float collar=max(smoothstep(.14,.05,abs(uv.y-1.05)),smoothstep(.14,.05,abs(uv.y-5.55)));
- h=mix(h,1.02+sin(uv.y*280.)*.018,collar);
+ h=mix(h,1.02+sin(uv.y*280.)*.018*gFine,collar);
  h-=smoothstep(.03,.0,abs(abs(uv.y-1.05)-.14))*.10;
  h-=smoothstep(.03,.0,abs(abs(uv.y-5.55)-.14))*.10;
  return h;
@@ -157,22 +206,37 @@ float hArch(vec2 uv){
  float h=1.-joint*.75+(hash(vec2(floor(uv.x*1.6875),0.))-.5)*.05;
  h-=smoothstep(.035,.0,abs(abs(uv.y)-.17))*.22;
  h-=smoothstep(.03,.0,abs(abs(uv.y)-.30))*.16;
- h+=(noise(uv*vec2(14.,22.))-.5)*.06+(noise(uv*48.)-.5)*.03;
- h-=smoothstep(.85,.97,noise(uv*36.+11.))*.08;
+ h+=(noise(uv*vec2(14.,22.))-.5)*.06*(.35+.65*gFine)+(noise(uv*48.)-.5)*.03*gFine;
+ h-=smoothstep(.85,.97,noise(uv*36.+11.))*.08*gFine;
  return h;
 }
 float hPlinth(vec2 uv){
- float h=1.+(noise(uv*20.)-.5)*.05+(noise(uv*58.)-.5)*.025;
+ float h=1.+(noise(uv*20.)-.5)*.05*(.35+.65*gFine)+(noise(uv*58.)-.5)*.025*gFine;
  h-=smoothstep(.035,.0,abs(uv.y-.52))*.35;
- h-=smoothstep(.87,.98,noise(uv*32.+5.))*.06;
+ h-=smoothstep(.87,.98,noise(uv*32.+5.))*.06*gFine;
  return h;
 }
 float hStone(vec2 uv){
- float h=1.+(noise(uv*20.)-.5)*.05+(noise(uv*58.)-.5)*.025;
- h-=smoothstep(.87,.98,noise(uv*32.+5.))*.06;
+ float h=1.+(noise(uv*20.)-.5)*.05*(.35+.65*gFine)+(noise(uv*58.)-.5)*.025*gFine;
+ h-=smoothstep(.87,.98,noise(uv*32.+5.))*.06*gFine;
  return h;
 }
+float hHero(vec2 uv){
+ if(uPattern==0)return 1.;
+ if(uPattern==1){float v=pow(1.-abs(noise(uv*2.2)*2.-1.),12.);
+   float v2=pow(1.-abs(noise(uv*3.6+4.)*2.-1.),10.);
+   return 1.-v*.10-v2*.06+(noise(uv*30.)-.5)*.025*gFine;}
+ if(uPattern==2)return 1.+(noise(uv*9.)-.5)*.10+(noise(uv*34.)-.5)*.04*gFine
+   -smoothstep(.84,.97,noise(uv*22.+3.))*.09*gFine;
+ if(uPattern==3){vec2 g=abs(fract(uv*.8)-.5);
+   return 1.-smoothstep(.42,.5,max(g.x,g.y))*.85+(noise(uv*40.)-.5)*.02*gFine;}
+ if(uPattern==4)return 1.+sin(uv.y*220.)*.02*gFine+(noise(vec2(uv.x*6.,uv.y*90.))-.5)*.03*gFine;
+ if(uPattern==5){float v=pow(1.-abs(noise(uv*1.7+2.)*2.-1.),6.);
+   return 1.-v*.04+(noise(uv*18.)-.5)*.015*gFine;}
+ return 1.+(noise(uv*60.)-.5)*.008*gFine; // chrome: near-flat
+}
 float surfH(int s,vec2 uv){
+ if(s==6)return hHero(uv);
  if(s==0)return hFloor(uv); if(s==1)return hWall(uv);
  if(s==2)return hPillar(uv); if(s==3)return hArch(uv);
  if(s==4)return hPlinth(uv); return hStone(uv);
@@ -230,7 +294,10 @@ void main(){
  }
  vec3 col=vec3(.008,.008,.016);
  if(hit){
-   vec3 p=ro+rd*t; float id=gId; vec3 n=normal(p);
+   vec3 p=ro+rd*t; float id=gId; gDist=t; vec3 n=normal(p); vec3 nGeom=n;
+   float wpp=t*1.18/R.y; // world units per pixel
+   gFine=exp(-wpp*30.);  // fine detail fades before it can sparkle
+   float fineFade=gFine;
    vec3 alb=vec3(.1);float rough=.7,metal=0.;vec3 emis=vec3(0.);
    bool isFloor=(id<1.5&&n.y>.6);
    int surf=-1; vec2 duv=vec2(0.); vec3 dT=vec3(1,0,0),dB=vec3(0,0,1);
@@ -249,15 +316,21 @@ void main(){
      float pzN=-5.6+clamp(round((p.z+5.6)/3.9),0.,2.)*3.9;
      duv=vec2(ang0*3.2,p.z-pzN);
      dT=vec3(-sin(ang0),cos(ang0),0.);dB=vec3(0,0,1);}
+   else if(id>4.5&&id<5.5){surf=6;dDepth=uDisp;dStr=uNormStr;
+     vec3 hp=p-vec3(0.,2.35,-2.2);
+     if(abs(n.y)>.65){duv=hp.xz*uTexScale;}
+     else if(abs(n.x)>abs(n.z)){duv=vec2(hp.z,hp.y)*uTexScale;dT=vec3(0,0,1);dB=vec3(0,1,0);}
+     else{duv=vec2(hp.x,hp.y)*uTexScale;dT=vec3(1,0,0);dB=vec3(0,1,0);}}
    else if(id>5.5&&id<8.5){dDepth=.045;dStr=.5;
      if(abs(n.y)>.7){surf=5;duv=p.xz;}
      else{surf=4;
        if(abs(n.x)>abs(n.z)){duv=vec2(p.z,p.y);dT=vec3(0,0,1);dB=vec3(0,1,0);}
        else{duv=vec2(p.x,p.y);dT=vec3(1,0,0);dB=vec3(0,1,0);}}}
    if(surf>=0){
-     float fade=exp(-t*.055);
+     float fade=exp(-t*.055)*(.25+.75*gFine);
      duv=pomUV(surf,duv,-rd,dT,dB,n,dDepth,dH);
-     n=heightNormal(surf,duv,dT,dB,n,.012,dStr*fade*mix(.55,1.,uDetail));
+     float eps=max(.012,wpp*.85); // gradient averaged over the pixel footprint
+     n=heightNormal(surf,duv,dT,dB,n,eps,dStr*fade*mix(.55,1.,uDetail));
    }
    if(isFloor){ // polished black tile, grout, faint veins
      vec2 g=abs(fract(duv*.62)-.5);
@@ -267,7 +340,7 @@ void main(){
      alb=(vec3(.013,.014,.018)*tileVar+vein*vec3(.011,.012,.015));
      alb=mix(alb,vec3(.045,.042,.038),grout);
      rough=mix(.12,.9,grout);
-     rough+=(noise(duv*48.)-.5)*.18;
+     rough+=(noise(duv*48.)-.5)*.18*fineFade;
    }else if(id<2.5){ // ashlar stone walls / ceiling
      vec2 wp=duv;
      vec2 cell=vec2(wp.x*.55+floor(wp.y*.9)*.5,wp.y*.9);
@@ -285,7 +358,7 @@ void main(){
      rough=.26;
      float collar=smoothstep(.05,.015,abs(abs(p.y-1.05)-.09));
      collar=max(collar,smoothstep(.05,.015,abs(abs(p.y-5.55)-.09)));
-     float brush=.85+.3*noise(vec2(duv.x*22.,p.y*160.));
+     float brush=.85+.3*noise(vec2(duv.x*22.,p.y*160.))*fineFade;
      alb=mix(alb,vec3(.62,.42,.13)*brush,collar);
      metal=collar;rough=mix(rough,.34,collar);
    }else if(id<4.5){ // arch: voussoir stones + molding groove
@@ -297,8 +370,18 @@ void main(){
      alb*=.82+.36*hash(vec2(floor(duv.x*1.6875),0.));
      alb*=1.-joint*.35;
      rough=.92;
-   }else if(id<5.5){ // hero crystal
-     alb=mix(vec3(.004,.03,.08),vec3(.01,.10,.18),clamp(n.y*.5+.5,0.,1.));rough=.05;emis=vec3(.002,.025,.05)*(.6+.8*clamp(1.-abs(p.y-2.35),0.,1.));
+   }else if(id<5.5){ // hero: PBR editor material + pattern
+     alb=uAlb;rough=uRough;metal=uMetal;emis=uEmisC*uEmis;
+     if(uPattern==1){float v=pow(1.-abs(fbm(duv*2.2)*2.-1.),12.);
+       alb=mix(alb,alb*2.6+vec3(.05),v*.8);}
+     else if(uPattern==2){alb*= .55+.9*fbm(duv*3.);}
+     else if(uPattern==3){vec2 g=abs(fract(duv*.8)-.5);
+       float gr=smoothstep(.44,.5,max(g.x,g.y));
+       alb=mix(alb,vec3(.05,.048,.045),gr);rough=mix(rough,.92,gr);}
+     else if(uPattern==4){alb*= .85+.3*noise(vec2(duv.x*8.,duv.y*120.))*fineFade;}
+     else if(uPattern==5){float v=pow(1.-abs(fbm(duv*1.7+2.)*2.-1.),6.);
+       alb=mix(alb,alb*1.9+vec3(.01,.05,.02),v*.7);}
+     else if(uPattern==6){alb*=1.15;}
    }else if(id<8.5){ // plinth dark stone + gold inlay line
      float grain=fbm(duv*2.6+p.y);
      alb=vec3(.040,.040,.048)*(.7+.6*grain);rough=.3;
@@ -319,10 +402,10 @@ void main(){
        float dd=length(g+o-fp);
        if(dd<f1){f2=f1;f1=dd;cid=ip+g;}else if(dd<f2)f2=dd;
      }
-     float lead=smoothstep(.055,.02,f2-f1);
+     float lead=smoothstep(.055+wpp*1.4,.02,f2-f1);
      float h=hash(cid);
      vec3 gc=h<.3?vec3(.01,.08,.55):h<.55?vec3(.38,.02,.30):h<.78?vec3(.62,.26,.02):vec3(.01,.30,.28);
-     gc*= .8+.45*noise(gp*6.);
+     gc*= .8+.45*noise(gp*6.)*(.4+.6*fineFade);
      float frame=smoothstep(.10,.04,min(1.85-abs(p.x),2.55-abs(p.y-3.9)));
      alb=mix(gc*.25,vec3(.012),lead);
      alb=mix(alb,vec3(.20,.13,.05),frame);
@@ -330,16 +413,23 @@ void main(){
      rough=mix(.35,.5,frame);metal=frame*.8;
    }
    vec3 V=-rd;
+   // specular AA: normal variance -> roughness (Kaplanyan/Toksvig style)
+   vec3 dn=fwidth(n);
+   float nVar=dot(dn,dn);
+   vec3 dg=fwidth(nGeom);
+   float edge=clamp(length(dg)*2.2,0.,1.); // bevel/silhouette curvature
+   float roughAA=clamp(sqrt(rough*rough+nVar*.55+edge*edge*.10),.045,1.);
+   float specDamp=1.-edge*.45;             // bevel highlight rolloff
    float ndv=max(dot(n,V),0.);
    float fres=pow(1.-ndv,5.);
    vec3 F0=mix(vec3(.04),alb,metal);
    vec3 F=F0+(1.-F0)*fres;
    // key light (warm, from glass side) + cool fill
-   vec3 L=normalize(vec3(.35,.75,-.55));
+   vec3 L=normalize(vec3(sin(uKey+.56)*.85,.75,-cos(uKey+.56)*.85));
    float sh=shadow(p+n*.03,L);
    float dif=max(dot(n,L),0.);
    vec3 H=normalize(L+V);
-   float spec=pow(max(dot(n,H),0.),mix(10.,320.,1.-rough))*(1.-rough*.75);
+   float spec=pow(max(dot(n,H),0.),mix(10.,320.,1.-roughAA))*(1.-roughAA*.75)*specDamp;
    float ao=contactAO(p,n);
    if(surf>=0){ao*=mix(.58,1.,clamp(dH,0.,1.));
      sh*=grooveShadow(surf,duv,dH,dT,dB,n,L,dDepth);}
@@ -351,12 +441,12 @@ void main(){
    for(int i=0;i<3;i++){
      vec3 op=orbPos(i,T),oc=orbCol(i);
      vec3 lv=op-p;float dist=length(lv);lv/=dist;
-     float att=4.2/(1.+dist*dist*.5);
+     float att=4.2*uOrbInt/(1.+dist*dist*.5);
      float wrap=clamp((dot(n,lv)+.45)/1.45,0.,1.);
      hyb+=alb*oc*wrap*att*.62*ao;
      bleed+=oc*att*.22*(.3+.7*wrap);
      vec3 H2=normalize(lv+V);
-     hyb+=oc*pow(max(dot(n,H2),0.),mix(12.,260.,1.-rough))*att*.55*F*3.;
+     hyb+=oc*pow(max(dot(n,H2),0.),mix(12.,260.,1.-roughAA))*att*.55*F*3.*specDamp;
    }
    hyb+=alb*bleed*ao; // color bounce off the room
    // glass light spill (analytic, from back panel)
@@ -367,27 +457,30 @@ void main(){
    vec3 rdir=reflect(rd,n);
    vec3 env=mix(vec3(.012,.010,.016),vec3(.10,.13,.20),smoothstep(-.4,.8,rdir.y));
    env+=vec3(.5,.35,.15)*pow(max(dot(rdir,L),0.),6.)*.6;
-   hyb+=env*F*(1.-rough*.72)*2.4;
+   hyb+=env*F*(1.-roughAA*.72)*2.4*specDamp;
    // floor: fake polished reflection streaks from crystal + orbs
    if(isFloor){
      vec2 rp=p.xz-vec2(0.,-2.2);
      float streak=exp(-abs(rp.x)*2.6)*exp(-max(rp.y,0.)*.55)*step(0.,rp.y);
-     hyb+=vec3(.10,.45,.70)*streak*.55*(.5+.5*noise(p.xz*7.));
+     hyb+=vec3(.10,.45,.70)*streak*.55*(.5+.5*noise(p.xz*7.)*fineFade);
      for(int i=0;i<3;i++){
        vec3 op=orbPos(i,T);
        vec2 d2=p.xz-op.xz;
        float s2=exp(-abs(d2.x)*3.2)*exp(-abs(d2.y)*.8);
-       hyb+=orbCol(i)*s2*.20;
+       hyb+=orbCol(i)*s2*.20*uOrbInt;
      }
    }
    // crystal thin-film + SSS backlight
    if(id>4.5&&id<5.5){
      vec3 iri=.5+.5*cos(6.283*(fres*1.7+ndv*.6+vec3(0.,.33,.67)));
-     float spark=pow(noise(p.xy*22.+p.z*17.),14.)*.8;
-     hyb+=iri*(.03+fres*1.15)+vec3(.7,.9,1.)*spark*(.3+fres);
+     float spark=pow(noise(p.xy*9.+p.z*7.),10.)*.35*fineFade*specDamp;
+     hyb+=iri*uIrid*(.03+fres*1.15)+vec3(.7,.9,1.)*spark*(.3+fres);
      float back=pow(clamp(dot(rd,L),0.,1.),3.);
-     hyb+=vec3(.1,.5,.8)*back*.8;
-     direct+=iri*(.04+fres*.8);
+     hyb+=(uAlb*2.+vec3(.05))*back*uSSS*1.4;      // SSS backlight through hero
+     vec3 Hc=normalize(L+V);
+     float clear=pow(max(dot(nGeom,Hc),0.),420.)*uClear*specDamp;
+     hyb+=clear*vec3(1.,.96,.9)*sh*1.6;            // clearcoat lobe
+     direct+=iri*uIrid*(.04+fres*.8)+clear*vec3(1.,.96,.9)*sh;
    }
    col=mix(direct,hyb,uMix);
    col+=emis*mix(.45,1.,uMix);
@@ -400,7 +493,7 @@ void main(){
    if(tt>0.&&(!hit||tt<t)){
      float dd=length(ro+rd*tt-op);
      float core=smoothstep(.16,.10,dd);
-     col+=oc*(core*2.6+exp(-dd*dd*16.)*.9+exp(-dd*2.2)*.14*mix(.25,1.,uMix));
+     col+=oc*uOrbInt*(core*2.6+exp(-dd*dd*16.)*.9+exp(-dd*2.2)*.14*mix(.25,1.,uMix));
      col+=vec3(1.)*core*.7;
    }
  }
@@ -425,6 +518,48 @@ gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW
 gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
 const U=n=>gl.getUniformLocation(pr,n);
 const uClose=U('uClose'),uR=U('R'),uT=U('T'),uMix=U('uMix'),uSteps=U('uSteps'),uCam=U('uCam'),uDetail=U('uDetail'),uPom=U('uPom');
+const UU={};['uShape','uPattern','uAlb','uEmisC','uMetal','uRough','uNormStr','uDisp','uTexScale','uIrid','uSSS','uClear','uEmis','uOrbInt','uHue','uKey'].forEach(n=>UU[n]=U(n));
+const M={shape:0};
+const $=id=>document.getElementById(id);
+function hexRgb(h){const n=parseInt(h.slice(1),16);return[((n>>16)&255)/255,((n>>8)&255)/255,(n&255)/255].map(v=>Math.pow(v,2.2));}
+function applyMat(){
+ gl.uniform1i(UU.uShape,M.shape);gl.uniform1i(UU.uPattern,+$('mPat').value);
+ gl.uniform3fv(UU.uAlb,hexRgb($('mAlb').value));gl.uniform3fv(UU.uEmisC,hexRgb($('mEmisC').value));
+ gl.uniform1f(UU.uMetal,+$('mMetal').value);gl.uniform1f(UU.uRough,+$('mRough').value);
+ gl.uniform1f(UU.uNormStr,+$('mNorm').value);gl.uniform1f(UU.uDisp,+$('mDisp').value);
+ gl.uniform1f(UU.uTexScale,+$('mScale').value);gl.uniform1f(UU.uIrid,+$('mIrid').value);
+ gl.uniform1f(UU.uSSS,+$('mSSS').value);gl.uniform1f(UU.uClear,+$('mClear').value);
+ gl.uniform1f(UU.uEmis,+$('mEmis').value);gl.uniform1f(UU.uOrbInt,+$('lOrb').value);
+ gl.uniform1f(UU.uHue,+$('lHue').value);gl.uniform1f(UU.uKey,+$('lKey').value);
+}
+document.querySelectorAll('#ed input,#ed select').forEach(el=>{
+ el.dataset.def=el.value;
+ el.addEventListener('input',applyMat);
+ el.addEventListener('contextmenu',e=>{if(el.type==='range'){e.preventDefault();el.value=el.dataset.def;applyMat();}});
+});
+document.querySelectorAll('#shapes button').forEach(b=>b.onclick=()=>{
+ M.shape=+b.dataset.shape;
+ document.querySelectorAll('#shapes button').forEach(x=>x.classList.toggle('on',x===b));});
+const PRESETS={
+ 'Iridescent':{mAlb:'#1a5f8a',mPat:1,mMetal:0,mRough:.18,mNorm:.8,mDisp:.04,mScale:1.4,mIrid:.55,mSSS:.35,mClear:.4,mEmisC:'#0a3d66',mEmis:.35},
+ 'Marble':{mAlb:'#8a8f99',mPat:1,mMetal:0,mRough:.28,mNorm:.7,mDisp:.03,mScale:1.2,mIrid:0,mSSS:.15,mClear:.5,mEmis:0},
+ 'Brushed Gold':{mAlb:'#c9973f',mPat:4,mMetal:1,mRough:.32,mNorm:.9,mDisp:.02,mScale:1.6,mIrid:0,mSSS:0,mClear:.2,mEmis:0},
+ 'Jade':{mAlb:'#0e7a4a',mPat:5,mMetal:0,mRough:.22,mNorm:.5,mDisp:.025,mScale:1.3,mIrid:.1,mSSS:.8,mClear:.7,mEmis:.05,mEmisC:'#063d24'},
+ 'Chrome':{mAlb:'#d8dde3',mPat:6,mMetal:1,mRough:.07,mNorm:.25,mDisp:.005,mScale:2,mIrid:.15,mSSS:0,mClear:0,mEmis:0},
+ 'Rough Stone':{mAlb:'#6b655c',mPat:2,mMetal:0,mRough:.95,mNorm:1.4,mDisp:.09,mScale:1.5,mIrid:0,mSSS:0,mClear:0,mEmis:0},
+ 'Tile':{mAlb:'#24303c',mPat:3,mMetal:0,mRough:.16,mNorm:1.1,mDisp:.07,mScale:1.8,mIrid:0,mSSS:0,mClear:.8,mEmis:0},
+ 'Matte Clay':{mAlb:'#a85f45',mPat:0,mMetal:0,mRough:.92,mNorm:.3,mDisp:.01,mScale:1,mIrid:0,mSSS:.45,mClear:0,mEmis:0},
+ 'Emissive':{mAlb:'#181024',mPat:0,mMetal:0,mRough:.4,mNorm:.4,mDisp:.01,mScale:1,mIrid:.3,mSSS:.2,mClear:.3,mEmisC:'#7a1fd0',mEmis:1.6},
+};
+const prEl=$('presets');
+Object.keys(PRESETS).forEach(name=>{const b=document.createElement('button');b.textContent=name;
+ b.onclick=()=>{const P=PRESETS[name];for(const k in P)$(k).value=P[k];applyMat();};prEl.appendChild(b);});
+$('edToggle').onclick=()=>{const ed=$('ed');ed.style.display=ed.style.display==='none'?'':'none';};
+// URL params for screenshots: ?shape=1&preset=Chrome
+const qs=new URLSearchParams(location.search);
+if(qs.has('noed'))$('ed').style.display='none';
+if(qs.get('shape'))document.querySelectorAll('#shapes button')[+qs.get('shape')].click();
+if(qs.get('preset')&&PRESETS[qs.get('preset')]){const P=PRESETS[qs.get('preset')];for(const k in P)$(k).value=P[k];}
 // ladder: res scale, march steps, detail 0..1 (normal strength+shadow), POM steps.
 // Hard pixel cap 900k. Start low: POM off on rung 0, scales up with headroom.
 const RUNGS=[[.45,40,0,0],[.55,48,.35,6],[.70,56,.7,10],[.85,64,1,16]];
@@ -443,7 +578,7 @@ function frame(now){
  const dt=now-last;last=now;
  if(dt>0&&dt<250){frames++;acc+=dt;
    if(frames>=20){const avg=acc/frames;frames=0;acc=0;
-     fpsShown.textContent=Math.round(1000/avg)+' fps · '+Math.round(RUNGS[rung][0]*100)+'% · '+RUNGS[rung][1]+' steps · POM '+RUNGS[rung][3];
+     fpsShown.textContent=Math.round(1000/avg)+' fps · '+avg.toFixed(1)+' ms · '+Math.round(RUNGS[rung][0]*100)+'% · '+RUNGS[rung][1]+' steps · POM '+RUNGS[rung][3];
      if(avg>24&&rung>0){rung=Math.max(0,rung-(avg>40?2:1));goodSince=0;resize();}
      else if(avg<12.5){if(!goodSince)goodSince=now;
        else if(now-goodSince>3000&&rung<RUNGS.length-1){rung++;goodSince=0;resize();}}
@@ -454,7 +589,7 @@ function frame(now){
  gl.uniform2f(uR,cv.width,cv.height);
  gl.uniform1f(uClose,location.search.includes('close')?1:0);gl.uniform1f(uT,still?4.0:now/1000);gl.uniform1f(uMix,mix);
  gl.uniform1i(uSteps,RUNGS[rung][1]);gl.uniform2f(uCam,yaw,pitch);
- gl.uniform1f(uDetail,RUNGS[rung][2]);gl.uniform1i(uPom,RUNGS[rung][3]);
+ gl.uniform1f(uDetail,RUNGS[rung][2]);gl.uniform1i(uPom,RUNGS[rung][3]);applyMat();
  gl.drawArrays(gl.TRIANGLES,0,3);
 }
 document.getElementById('start').onclick=e=>{e.currentTarget.remove();running=true;last=performance.now();requestAnimationFrame(frame);};
