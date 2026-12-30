@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- LIGHTING-DEMO v2.1.0 -->
+<!-- LIGHTING-DEMO v2.2.0 -->
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Lighting for the Metaverse — demo</title>
@@ -24,17 +24,17 @@ input[type=range]{accent-color:#8b5cf6}
 <div id="bar">
 <button id="bA">A · Direct only</button><button id="bB" class="on">B · Hybrid bounce</button>
 <input id="mix" type="range" min="0" max="100" value="100" aria-label="Hybrid blend">
-<span id="fps">paused</span><span style="color:#777">LIGHTING-DEMO v2.1.0</span>
+<span id="fps">paused</span><span style="color:#777">LIGHTING-DEMO v2.2.0</span>
 </div>
 <script>
-const VERSION="LIGHTING-DEMO v2.1.0";
+const VERSION="LIGHTING-DEMO v2.2.0";
 const cv=document.getElementById('c'),wrap=document.getElementById('wrap');
 const gl=cv.getContext('webgl2',{powerPreference:'high-performance',depth:false,stencil:false,antialias:false});
 const VS=`#version 300 es
 layout(location=0) in vec2 a;void main(){gl_Position=vec4(a,0.,1.);}`;
 const FS=`#version 300 es
 precision highp float;out vec4 O;
-uniform vec2 R;uniform float T,uMix;uniform int uSteps;uniform vec2 uCam;uniform float uDetail;
+uniform vec2 R;uniform float T,uMix,uClose;uniform int uSteps;uniform vec2 uCam;uniform float uDetail;uniform int uPom;
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
@@ -113,12 +113,113 @@ float contactAO(vec3 p,vec3 n){
  ao*=mix(.55,1.,smoothstep(.6,2.4,dp));            // under crystal/plinth
  return ao;
 }
+
+// ===== surface detail: procedural heightfields -> normal maps + POM displacement =====
+// Height ~1 = surface top, lower = recessed groove/pit. Simple beveled mesh,
+// complex surface: detail lives in shading, gated by the quality ladder.
+float hFloor(vec2 uv){
+ vec2 cell=floor(uv*.62); vec2 g=abs(fract(uv*.62)-.5);
+ float grout=smoothstep(.44,.5,max(g.x,g.y));
+ float h=1.-grout*.85+(hash(cell)-.5)*.05;
+ float vein=pow(1.-abs(noise(uv*2.6)*2.-1.),14.); h-=vein*.05;
+ h+=(noise(uv*22.)-.5)*.035+(noise(uv*64.)-.5)*.02;
+ float scr=pow(noise(vec2(uv.x*90.,uv.y*3.)),18.)+pow(noise(vec2(uv.x*3.,uv.y*90.)),18.);
+ h-=scr*.07;
+ h-=smoothstep(.86,.98,noise(uv*34.+7.))*.08;
+ return h;
+}
+float hWall(vec2 uv){
+ vec2 cell=vec2(uv.x*.55+floor(uv.y*.9)*.5,uv.y*.9);
+ vec2 f=abs(fract(cell)-.5);
+ float mortar=smoothstep(.44,.5,max(f.x,f.y));
+ float h=1.-mortar*.8+(hash(floor(cell))-.5)*.06;
+ h+=(noise(uv*16.)-.5)*.07+(noise(uv*52.)-.5)*.035;
+ h-=smoothstep(.84,.97,noise(uv*30.+3.))*.09;
+ h-=(noise(vec2(uv.x*44.,uv.y*5.))-.5)*.03;
+ return h;
+}
+float hPillar(vec2 uv){
+ float vein=pow(1.-abs(noise(vec2(uv.x*3.4,uv.y*.8))*2.-1.),14.);
+ float vein2=pow(1.-abs(noise(vec2(uv.x*4.5,uv.y*1.3)+3.)*2.-1.),12.);
+ float h=1.-vein*.10-vein2*.07;
+ h+=(noise(uv*vec2(26.,18.))-.5)*.03;
+ float shaft=smoothstep(1.15,1.35,uv.y)*smoothstep(5.45,5.25,uv.y);
+ h-=shaft*(.5+.5*sin(uv.x*34.))*.045;
+ float collar=max(smoothstep(.14,.05,abs(uv.y-1.05)),smoothstep(.14,.05,abs(uv.y-5.55)));
+ h=mix(h,1.02+sin(uv.y*280.)*.018,collar);
+ h-=smoothstep(.03,.0,abs(abs(uv.y-1.05)-.14))*.10;
+ h-=smoothstep(.03,.0,abs(abs(uv.y-5.55)-.14))*.10;
+ return h;
+}
+float hArch(vec2 uv){
+ float stone=fract(uv.x*1.6875);
+ float joint=smoothstep(.10,.0,min(stone,1.-stone));
+ float h=1.-joint*.75+(hash(vec2(floor(uv.x*1.6875),0.))-.5)*.05;
+ h-=smoothstep(.035,.0,abs(abs(uv.y)-.17))*.22;
+ h-=smoothstep(.03,.0,abs(abs(uv.y)-.30))*.16;
+ h+=(noise(uv*vec2(14.,22.))-.5)*.06+(noise(uv*48.)-.5)*.03;
+ h-=smoothstep(.85,.97,noise(uv*36.+11.))*.08;
+ return h;
+}
+float hPlinth(vec2 uv){
+ float h=1.+(noise(uv*20.)-.5)*.05+(noise(uv*58.)-.5)*.025;
+ h-=smoothstep(.035,.0,abs(uv.y-.52))*.35;
+ h-=smoothstep(.87,.98,noise(uv*32.+5.))*.06;
+ return h;
+}
+float hStone(vec2 uv){
+ float h=1.+(noise(uv*20.)-.5)*.05+(noise(uv*58.)-.5)*.025;
+ h-=smoothstep(.87,.98,noise(uv*32.+5.))*.06;
+ return h;
+}
+float surfH(int s,vec2 uv){
+ if(s==0)return hFloor(uv); if(s==1)return hWall(uv);
+ if(s==2)return hPillar(uv); if(s==3)return hArch(uv);
+ if(s==4)return hPlinth(uv); return hStone(uv);
+}
+vec2 pomUV(int s,vec2 uv,vec3 V,vec3 T,vec3 B,vec3 n,float depth,out float hOut){
+ hOut=surfH(s,uv);
+ if(uPom<=0)return uv;
+ vec3 vt=vec3(dot(V,T),dot(V,B),max(dot(V,n),.10));
+ vec2 delta=(vt.xy/vt.z)*depth/float(uPom);
+ float layer=1.,dl=1./float(uPom);
+ vec2 cur=uv,prev=uv; float h=hOut,ph=h;
+ for(int i=0;i<16;i++){
+   if(i>=uPom||layer<=h)break;
+   prev=cur;ph=h;cur-=delta;h=surfH(s,cur);layer-=dl;
+ }
+ float after=h-layer,before=ph-(layer+dl);
+ float w=clamp(after/max(after-before,.0001),0.,1.);
+ vec2 hit=mix(cur,prev,w);
+ hOut=surfH(s,hit);
+ return hit;
+}
+float grooveShadow(int s,vec2 uv,float h,vec3 T,vec3 B,vec3 n,vec3 L,float depth){
+ if(uPom<6)return 1.;
+ vec3 lt=vec3(dot(L,T),dot(L,B),dot(L,n));
+ if(lt.z<.03)return .65;
+ float occ=0.;
+ for(int i=1;i<=4;i++){
+   float f=float(i)/4.;
+   vec2 q=uv+(lt.xy/lt.z)*depth*f*1.6;
+   float need=h+(1.-h)*f;
+   occ=max(occ,smoothstep(need,need+.25,surfH(s,q)));
+ }
+ return 1.-occ*.55;
+}
+vec3 heightNormal(int s,vec2 uv,vec3 T,vec3 B,vec3 n,float eps,float strength){
+ float dx=surfH(s,uv+vec2(eps,0.))-surfH(s,uv-vec2(eps,0.));
+ float dy=surfH(s,uv+vec2(0.,eps))-surfH(s,uv-vec2(0.,eps));
+ vec2 grad=vec2(dx,dy)/(2.*eps);
+ return normalize(n-(T*grad.x+B*grad.y)*strength);
+}
 void main(){
  vec2 uv=(2.*gl_FragCoord.xy-R)/R.y;
  float yaw=uCam.x,pitch=uCam.y;
  vec3 ro=vec3(sin(yaw)*8.4,3.3+pitch*3.2,-2.2+cos(yaw)*8.4);
  ro.x=clamp(ro.x,-5.6,5.6);ro.z=min(ro.z,5.4);ro.y=clamp(ro.y,1.2,6.4);
  vec3 fw=normalize(vec3(0.,2.6,-2.4)-ro);
+ if(uClose>.5){ro=vec3(2.35,1.25,1.9);fw=normalize(vec3(-1.6,.75,-3.2)-ro);}
  vec3 rt=normalize(cross(fw,vec3(0,1,0))),up=cross(rt,fw);
  vec3 rd=normalize(fw*1.7+uv.x*rt+uv.y*up);
  float t=0.;bool hit=false;
@@ -132,19 +233,43 @@ void main(){
    vec3 p=ro+rd*t; float id=gId; vec3 n=normal(p);
    vec3 alb=vec3(.1);float rough=.7,metal=0.;vec3 emis=vec3(0.);
    bool isFloor=(id<1.5&&n.y>.6);
+   int surf=-1; vec2 duv=vec2(0.); vec3 dT=vec3(1,0,0),dB=vec3(0,0,1);
+   float dDepth=.05,dStr=.9,dH=1.;
+   if(isFloor){surf=0;duv=p.xz;dDepth=.060;dStr=.55;}
+   else if(id<2.5){surf=1;dDepth=.055;dStr=.8;
+     if(abs(n.x)>.5){duv=vec2(p.z,p.y);dT=vec3(0,0,1);dB=vec3(0,1,0);}
+     else if(n.y<-.6){duv=p.xz;}
+     else{duv=vec2(p.x,p.y);dT=vec3(1,0,0);dB=vec3(0,1,0);}}
+   else if(id<3.5){surf=2;dDepth=.038;dStr=.8;
+     if(abs(n.y)>.7){duv=p.xz;}
+     else if(abs(n.x)>abs(n.z)){duv=vec2(p.z,p.y);dT=vec3(0,0,1);dB=vec3(0,1,0);}
+     else{duv=vec2(p.x,p.y);dT=vec3(1,0,0);dB=vec3(0,1,0);}}
+   else if(id<4.5){surf=3;dDepth=.055;dStr=1.0;
+     float ang0=atan(p.y-3.1,p.x);
+     float pzN=-5.6+clamp(round((p.z+5.6)/3.9),0.,2.)*3.9;
+     duv=vec2(ang0*3.2,p.z-pzN);
+     dT=vec3(-sin(ang0),cos(ang0),0.);dB=vec3(0,0,1);}
+   else if(id>5.5&&id<8.5){dDepth=.045;dStr=.5;
+     if(abs(n.y)>.7){surf=5;duv=p.xz;}
+     else{surf=4;
+       if(abs(n.x)>abs(n.z)){duv=vec2(p.z,p.y);dT=vec3(0,0,1);dB=vec3(0,1,0);}
+       else{duv=vec2(p.x,p.y);dT=vec3(1,0,0);dB=vec3(0,1,0);}}}
+   if(surf>=0){
+     float fade=exp(-t*.055);
+     duv=pomUV(surf,duv,-rd,dT,dB,n,dDepth,dH);
+     n=heightNormal(surf,duv,dT,dB,n,.012,dStr*fade*mix(.55,1.,uDetail));
+   }
    if(isFloor){ // polished black tile, grout, faint veins
-     vec2 g=abs(fract(p.xz*.62)-.5);
+     vec2 g=abs(fract(duv*.62)-.5);
      float grout=smoothstep(.455,.5,max(g.x,g.y));
-     float vein=pow(1.-abs(fbm(p.xz*2.6)*2.-1.),16.);
-     float tileVar=.85+.3*hash(floor(p.xz*.62));
+     float vein=pow(1.-abs(fbm(duv*2.6)*2.-1.),16.);
+     float tileVar=.85+.3*hash(floor(duv*.62));
      alb=(vec3(.013,.014,.018)*tileVar+vein*vec3(.011,.012,.015));
      alb=mix(alb,vec3(.045,.042,.038),grout);
      rough=mix(.12,.9,grout);
-     // bump: grout recess shading
-     n=normalize(n+vec3((noise(p.xz*14.)-.5)*.06,0.,(noise(p.zx*14.)-.5)*.06)*(1.-grout));
+     rough+=(noise(duv*48.)-.5)*.18;
    }else if(id<2.5){ // ashlar stone walls / ceiling
-     vec2 wp=abs(n.x)>.5?vec2(p.z,p.y):vec2(p.x,p.y);
-     if(n.y<-.6)wp=p.xz;
+     vec2 wp=duv;
      vec2 cell=vec2(wp.x*.55+floor(wp.y*.9)*.5,wp.y*.9);
      vec2 f=abs(fract(cell)-.5);
      float mortar=smoothstep(.44,.5,max(f.x,f.y));
@@ -153,32 +278,29 @@ void main(){
      alb*= .85+.3*hash(floor(cell));
      alb=mix(alb,vec3(.030,.028,.026),mortar);
      rough=.95;
-     n=normalize(n+(vec3(noise(wp*9.),noise(wp*9.+7.),noise(wp*9.+3.))-.5)*.14);
    }else if(id<3.5){ // dark marble pillar + brushed gold collars
-     float vein=pow(1.-abs(fbm(vec2((p.x+p.z)*3.4,p.y*.8))*2.-1.),14.);
-     float vein2=pow(1.-abs(fbm(vec2((p.z-p.x)*4.5,p.y*1.3)+3.)*2.-1.),12.);
+     float vein=pow(1.-abs(fbm(vec2(duv.x*3.4,p.y*.8))*2.-1.),14.);
+     float vein2=pow(1.-abs(fbm(vec2(duv.x*4.5,p.y*1.3)+3.)*2.-1.),12.);
      alb=vec3(.038,.038,.046)+vein*vec3(.085,.085,.095)+vein2*vec3(.045,.04,.03);
      rough=.26;
      float collar=smoothstep(.05,.015,abs(abs(p.y-1.05)-.09));
      collar=max(collar,smoothstep(.05,.015,abs(abs(p.y-5.55)-.09)));
-     float brush=.85+.3*noise(vec2(atan(p.z,p.x)*8.,p.y*60.));
+     float brush=.85+.3*noise(vec2(duv.x*22.,p.y*160.));
      alb=mix(alb,vec3(.62,.42,.13)*brush,collar);
      metal=collar;rough=mix(rough,.34,collar);
    }else if(id<4.5){ // arch: voussoir stones + molding groove
-     float ang=atan(p.y-3.1,p.x);
-     float stone=fract(ang*5.4);
+     float ang=duv.x/3.2;
+     float stone=fract(duv.x*1.6875);
      float joint=smoothstep(.06,.0,min(stone,1.-stone));
-     float grain=fbm(vec2(ang*7.,p.z*4.));
+     float grain=fbm(duv*vec2(2.2,3.5));
      alb=vec3(.048,.044,.040)*(.6+.8*grain);
-     alb*=.82+.36*hash(vec2(floor(ang*5.4),floor(p.z*2.)));
+     alb*=.82+.36*hash(vec2(floor(duv.x*1.6875),0.));
      alb*=1.-joint*.35;
-     float mold=smoothstep(.05,.0,abs(abs(p.z-floor(p.z/4.4+.5)*4.4+ .8)-.0)); // subtle
      rough=.92;
-     n=normalize(n+(vec3(noise(p.xy*8.),noise(p.yz*8.),noise(p.zx*8.))-.5)*.12);
    }else if(id<5.5){ // hero crystal
      alb=mix(vec3(.004,.03,.08),vec3(.01,.10,.18),clamp(n.y*.5+.5,0.,1.));rough=.05;emis=vec3(.002,.025,.05)*(.6+.8*clamp(1.-abs(p.y-2.35),0.,1.));
    }else if(id<8.5){ // plinth dark stone + gold inlay line
-     float grain=fbm(p.xz*2.6+p.y);
+     float grain=fbm(duv*2.6+p.y);
      alb=vec3(.040,.040,.048)*(.7+.6*grain);rough=.3;
      float inlay=smoothstep(.03,.008,abs(p.y-.52));
      alb=mix(alb,vec3(.62,.42,.13),inlay);metal=inlay;rough=mix(rough,.3,inlay);
@@ -219,6 +341,8 @@ void main(){
    vec3 H=normalize(L+V);
    float spec=pow(max(dot(n,H),0.),mix(10.,320.,1.-rough))*(1.-rough*.75);
    float ao=contactAO(p,n);
+   if(surf>=0){ao*=mix(.58,1.,clamp(dH,0.,1.));
+     sh*=grooveShadow(surf,duv,dH,dT,dB,n,L,dDepth);}
    vec3 direct=alb*(vec3(.05,.055,.075)+vec3(1.05,.92,.78)*dif*sh*1.15)*ao
               +spec*F*sh*2.2;
    // ---- hybrid bounce ----
@@ -300,11 +424,12 @@ const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);
 gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
 gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
 const U=n=>gl.getUniformLocation(pr,n);
-const uR=U('R'),uT=U('T'),uMix=U('uMix'),uSteps=U('uSteps'),uCam=U('uCam'),uDetail=U('uDetail');
-// ladder: res scale, steps, detail(shadow on/off). Hard pixel cap 900k. Start low.
-const RUNGS=[[.45,40,0],[.55,48,0],[.70,56,1],[.85,64,1]];
+const uClose=U('uClose'),uR=U('R'),uT=U('T'),uMix=U('uMix'),uSteps=U('uSteps'),uCam=U('uCam'),uDetail=U('uDetail'),uPom=U('uPom');
+// ladder: res scale, march steps, detail 0..1 (normal strength+shadow), POM steps.
+// Hard pixel cap 900k. Start low: POM off on rung 0, scales up with headroom.
+const RUNGS=[[.45,40,0,0],[.55,48,.35,6],[.70,56,.7,10],[.85,64,1,16]];
 const still=location.search.includes('still');
-let rung=0,running=false,visible=true,mix=1,yaw=.20,pitch=.05,drag=null;
+let rung=location.search.includes('hq')?3:0,running=false,visible=true,mix=1,yaw=.20,pitch=.05,drag=null;
 let frames=0,acc=0,goodSince=0,last=0,fpsShown=document.getElementById('fps');
 function resize(){
  const w=wrap.clientWidth,h=wrap.clientHeight,[sc]=RUNGS[rung];
@@ -318,7 +443,7 @@ function frame(now){
  const dt=now-last;last=now;
  if(dt>0&&dt<250){frames++;acc+=dt;
    if(frames>=20){const avg=acc/frames;frames=0;acc=0;
-     fpsShown.textContent=Math.round(1000/avg)+' fps · '+Math.round(RUNGS[rung][0]*100)+'% · '+RUNGS[rung][1]+' steps';
+     fpsShown.textContent=Math.round(1000/avg)+' fps · '+Math.round(RUNGS[rung][0]*100)+'% · '+RUNGS[rung][1]+' steps · POM '+RUNGS[rung][3];
      if(avg>24&&rung>0){rung=Math.max(0,rung-(avg>40?2:1));goodSince=0;resize();}
      else if(avg<12.5){if(!goodSince)goodSince=now;
        else if(now-goodSince>3000&&rung<RUNGS.length-1){rung++;goodSince=0;resize();}}
@@ -327,9 +452,9 @@ function frame(now){
  if(!drag&&!still)yaw=.20+Math.sin(now/1000*.07)*.38;
  resize();
  gl.uniform2f(uR,cv.width,cv.height);
- gl.uniform1f(uT,still?4.0:now/1000);gl.uniform1f(uMix,mix);
+ gl.uniform1f(uClose,location.search.includes('close')?1:0);gl.uniform1f(uT,still?4.0:now/1000);gl.uniform1f(uMix,mix);
  gl.uniform1i(uSteps,RUNGS[rung][1]);gl.uniform2f(uCam,yaw,pitch);
- gl.uniform1f(uDetail,RUNGS[rung][2]);
+ gl.uniform1f(uDetail,RUNGS[rung][2]);gl.uniform1i(uPom,RUNGS[rung][3]);
  gl.drawArrays(gl.TRIANGLES,0,3);
 }
 document.getElementById('start').onclick=e=>{e.currentTarget.remove();running=true;last=performance.now();requestAnimationFrame(frame);};
