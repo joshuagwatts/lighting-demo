@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- LIGHTING-DEMO v2.0.0 -->
+<!-- LIGHTING-DEMO v2.1.0 -->
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Lighting for the Metaverse — demo</title>
@@ -24,10 +24,10 @@ input[type=range]{accent-color:#8b5cf6}
 <div id="bar">
 <button id="bA">A · Direct only</button><button id="bB" class="on">B · Hybrid bounce</button>
 <input id="mix" type="range" min="0" max="100" value="100" aria-label="Hybrid blend">
-<span id="fps">paused</span><span style="color:#777">LIGHTING-DEMO v2.0.0</span>
+<span id="fps">paused</span><span style="color:#777">LIGHTING-DEMO v2.1.0</span>
 </div>
 <script>
-const VERSION="LIGHTING-DEMO v2.0.0";
+const VERSION="LIGHTING-DEMO v2.1.0";
 const cv=document.getElementById('c'),wrap=document.getElementById('wrap');
 const gl=cv.getContext('webgl2',{powerPreference:'high-performance',depth:false,stencil:false,antialias:false});
 const VS=`#version 300 es
@@ -45,21 +45,21 @@ float smin(float a,float b,float k){float h=clamp(.5+.5*(b-a)/k,0.,1.);return mi
 float gId;
 float map(vec3 p){
  // room interior (beveled box, seen from inside)
- float d=-sdBoxR(p-vec3(0.,3.75,-1.),vec3(6.5,3.75,7.),.25); gId=1.;
+ float d=-sdBoxR(p-vec3(0.,3.75,-1.),vec3(6.5,3.75,7.),.45); gId=1.;
  if(p.y<.02&&d<.3)gId=0.; // floor zone handled by normal too
  // pillars x=+-3.2, z=-5.2,-.8,3.6 : shaft + base + capital
  for(int i=0;i<3;i++){
    float pz=-5.6+float(i)*3.9;
    for(int s=0;s<2;s++){
      float px=s==0?-3.2:3.2;
-     float dp=sdBoxR(p-vec3(px,3.1,pz),vec3(.40,3.1,.40),.06);
-     dp=smin(dp,sdBoxR(p-vec3(px,.32,pz),vec3(.60,.32,.60),.05),.08);
-     dp=smin(dp,sdBoxR(p-vec3(px,6.35,pz),vec3(.60,.42,.60),.05),.08);
+     float dp=sdBoxR(p-vec3(px,3.1,pz),vec3(.38,3.1,.38),.13);
+     dp=smin(dp,sdBoxR(p-vec3(px,.32,pz),vec3(.58,.32,.58),.10),.12);
+     dp=smin(dp,sdBoxR(p-vec3(px,6.35,pz),vec3(.58,.42,.58),.10),.12);
      if(dp<d){d=dp;gId=3.;}
    }
    // arch torus spanning pillars at this z
    vec3 q=p-vec3(0.,3.1,pz);
-   float dt=length(vec2(length(q.xy)-3.2,q.z))-.36;
+   float dt=length(vec2(length(q.xy)-3.2,q.z))-.38;
    dt=max(dt,-(q.y-.1));
    if(dt<d){d=dt;gId=4.;}
  }
@@ -67,21 +67,21 @@ float map(vec3 p){
  vec3 cp=p-vec3(0.,2.35,-2.2);
  float ca=T*.22; cp.xz=mat2(cos(ca),-sin(ca),sin(ca),cos(ca))*cp.xz;
  cp.y*=0.82;
- float dcr=sdOct(cp,1.12)-.05;
+ float dcr=sdOct(cp,1.12)-.09;
  if(dcr<d){d=dcr;gId=5.;}
  // plinth under crystal
- float dpl=sdBoxR(p-vec3(0.,.28,-2.2),vec3(1.05,.28,1.05),.06);
- dpl=smin(dpl,sdBoxR(p-vec3(0.,.72,-2.2),vec3(.72,.20,.72),.05),.06);
+ float dpl=sdBoxR(p-vec3(0.,.28,-2.2),vec3(1.02,.28,1.02),.11);
+ dpl=smin(dpl,sdBoxR(p-vec3(0.,.72,-2.2),vec3(.70,.20,.70),.09),.10);
  if(dpl<d){d=dpl;gId=7.;}
  // 8 clone crystals ring
  for(int i=0;i<8;i++){
    float a=float(i)*.7854+T*.10;
    vec3 q=p-vec3(cos(a)*2.05,1.35+sin(T*.8+float(i)*1.7)*.16,-2.2+sin(a)*2.05);
-   float dc2=sdOct(q,.30)-.028;
+   float dc2=sdOct(q,.30)-.05;
    if(dc2<d){d=dc2;gId=10.+float(i);}
  }
  // stained glass panel, back wall
- float dg=sdBoxR(p-vec3(0.,3.9,-7.82),vec3(1.85,2.55,.10),.06);
+ float dg=sdBoxR(p-vec3(0.,3.9,-7.82),vec3(1.82,2.52,.10),.10);
  if(dg<d){d=dg;gId=30.;}
  return d;
 }
@@ -171,7 +171,7 @@ void main(){
      float grain=fbm(vec2(ang*7.,p.z*4.));
      alb=vec3(.048,.044,.040)*(.6+.8*grain);
      alb*=.82+.36*hash(vec2(floor(ang*5.4),floor(p.z*2.)));
-     alb*=1.-joint*.65;
+     alb*=1.-joint*.35;
      float mold=smoothstep(.05,.0,abs(abs(p.z-floor(p.z/4.4+.5)*4.4+ .8)-.0)); // subtle
      rough=.92;
      n=normalize(n+(vec3(noise(p.xy*8.),noise(p.yz*8.),noise(p.zx*8.))-.5)*.12);
