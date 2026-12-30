@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- LIGHTING-DEMO v1.0.0 -->
+<!-- LIGHTING-DEMO v2.0.0 -->
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Lighting for the Metaverse — demo</title>
@@ -24,162 +24,273 @@ input[type=range]{accent-color:#8b5cf6}
 <div id="bar">
 <button id="bA">A · Direct only</button><button id="bB" class="on">B · Hybrid bounce</button>
 <input id="mix" type="range" min="0" max="100" value="100" aria-label="Hybrid blend">
-<span id="fps">paused</span><span style="color:#777">LIGHTING-DEMO v1.0.0</span>
+<span id="fps">paused</span><span style="color:#777">LIGHTING-DEMO v2.0.0</span>
 </div>
 <script>
-const VERSION="LIGHTING-DEMO v1.0.0";
+const VERSION="LIGHTING-DEMO v2.0.0";
 const cv=document.getElementById('c'),wrap=document.getElementById('wrap');
 const gl=cv.getContext('webgl2',{powerPreference:'high-performance',depth:false,stencil:false,antialias:false});
 const VS=`#version 300 es
 layout(location=0) in vec2 a;void main(){gl_Position=vec4(a,0.,1.);}`;
 const FS=`#version 300 es
 precision highp float;out vec4 O;
-uniform vec2 R;uniform float T,uMix;uniform int uSteps;uniform vec2 uCam;
-// cheap value noise, 1 octave
+uniform vec2 R;uniform float T,uMix;uniform int uSteps;uniform vec2 uCam;uniform float uDetail;
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
+float fbm(vec2 p){return noise(p)*.65+noise(p*2.13)*.35;}
 float sdBoxR(vec3 p,vec3 b,float r){vec3 q=abs(p)-b;return length(max(q,0.))+min(max(q.x,max(q.y,q.z)),0.)-r;}
 float sdOct(vec3 p,float s){p=abs(p);return (p.x+p.y+p.z-s)*0.5773;}
-// scene: returns dist, id in .y via global
+float smin(float a,float b,float k){float h=clamp(.5+.5*(b-a)/k,0.,1.);return mix(b,a,h)-k*h*(1.-h);}
 float gId;
 float map(vec3 p){
- float d=p.y; gId=1.; // floor
- float dw=9.5-abs(p.z+2.); if(dw<d){d=dw;gId=2.;} // walls-ish
- float db=7.-p.y; if(db<d){d=db;gId=2.;} // ceiling
- // pillars (4) rounded boxes + gold collars handled in material by height
- for(int i=0;i<4;i++){
-   float sx=(i<2)?-3.4:3.4; float sz=(i%2==0)?-4.5:1.5;
-   float dp=sdBoxR(p-vec3(sx,2.6,sz),vec3(.42,2.6,.42),.07);
-   if(dp<d){d=dp;gId=3.;}
-   float dc=sdBoxR(p-vec3(sx,.35,sz),vec3(.58,.35,.58),.06);
-   if(dc<d){d=dc;gId=3.;}
- }
- // arches: torus segments across x at two z
- for(int i=0;i<2;i++){
-   vec3 q=p-vec3(0.,2.6,(i==0)?-4.5:1.5);
-   float dt=length(vec2(length(q.xy)-3.4,q.z))-.34;
-   dt=max(dt,-(q.y+.2)); // keep upper arc
+ // room interior (beveled box, seen from inside)
+ float d=-sdBoxR(p-vec3(0.,3.75,-1.),vec3(6.5,3.75,7.),.25); gId=1.;
+ if(p.y<.02&&d<.3)gId=0.; // floor zone handled by normal too
+ // pillars x=+-3.2, z=-5.2,-.8,3.6 : shaft + base + capital
+ for(int i=0;i<3;i++){
+   float pz=-5.6+float(i)*3.9;
+   for(int s=0;s<2;s++){
+     float px=s==0?-3.2:3.2;
+     float dp=sdBoxR(p-vec3(px,3.1,pz),vec3(.40,3.1,.40),.06);
+     dp=smin(dp,sdBoxR(p-vec3(px,.32,pz),vec3(.60,.32,.60),.05),.08);
+     dp=smin(dp,sdBoxR(p-vec3(px,6.35,pz),vec3(.60,.42,.60),.05),.08);
+     if(dp<d){d=dp;gId=3.;}
+   }
+   // arch torus spanning pillars at this z
+   vec3 q=p-vec3(0.,3.1,pz);
+   float dt=length(vec2(length(q.xy)-3.2,q.z))-.36;
+   dt=max(dt,-(q.y-.1));
    if(dt<d){d=dt;gId=4.;}
  }
- // hero crystal
- vec3 cp=p-vec3(0.,2.1,-1.5);
- float ca=T*.25; cp.xz=mat2(cos(ca),-sin(ca),sin(ca),cos(ca))*cp.xz;
- float dcr=sdOct(cp,1.05)-.045; // rounded edges
+ // hero crystal, slow spin, beveled
+ vec3 cp=p-vec3(0.,2.35,-2.2);
+ float ca=T*.22; cp.xz=mat2(cos(ca),-sin(ca),sin(ca),cos(ca))*cp.xz;
+ cp.y*=0.82;
+ float dcr=sdOct(cp,1.12)-.05;
  if(dcr<d){d=dcr;gId=5.;}
- // 6 clone crystals
- for(int i=0;i<6;i++){
-   float a=float(i)*1.047+T*.12;
-   vec3 q=p-vec3(cos(a)*2.1,1.15+sin(T*.7+float(i))*0.14,-1.5+sin(a)*2.1);
-   float dc2=sdOct(q,.34)-.03;
-   if(dc2<d){d=dc2;gId=6.+float(i);}
+ // plinth under crystal
+ float dpl=sdBoxR(p-vec3(0.,.28,-2.2),vec3(1.05,.28,1.05),.06);
+ dpl=smin(dpl,sdBoxR(p-vec3(0.,.72,-2.2),vec3(.72,.20,.72),.05),.06);
+ if(dpl<d){d=dpl;gId=7.;}
+ // 8 clone crystals ring
+ for(int i=0;i<8;i++){
+   float a=float(i)*.7854+T*.10;
+   vec3 q=p-vec3(cos(a)*2.05,1.35+sin(T*.8+float(i)*1.7)*.16,-2.2+sin(a)*2.05);
+   float dc2=sdOct(q,.30)-.028;
+   if(dc2<d){d=dc2;gId=10.+float(i);}
  }
- // stained glass back wall inset
- float dg=sdBoxR(p-vec3(0.,3.4,-7.35),vec3(1.7,2.2,.12),.05);
- if(dg<d){d=dg;gId=20.;}
+ // stained glass panel, back wall
+ float dg=sdBoxR(p-vec3(0.,3.9,-7.82),vec3(1.85,2.55,.10),.06);
+ if(dg<d){d=dg;gId=30.;}
  return d;
 }
 vec3 orbPos(int i,float t){
- if(i==0)return vec3(sin(t*.5)*2.6,2.6+sin(t*.8)*.7,-1.5+cos(t*.4)*2.2);
- if(i==1)return vec3(cos(t*.37)*3.0,1.6+sin(t*.6+2.)*.6,-1.5+sin(t*.45)*2.4);
- return vec3(sin(t*.43+4.)*2.2,3.6+cos(t*.7)*.5,-2.5+cos(t*.33)*2.0);
+ if(i==0)return vec3(sin(t*.45)*2.7,3.1+sin(t*.7)*.8,-2.2+cos(t*.38)*2.4);
+ if(i==1)return vec3(cos(t*.34)*3.1,1.9+sin(t*.55+2.)*.7,-2.2+sin(t*.42)*2.6);
+ return vec3(sin(t*.40+4.)*2.3,4.4+cos(t*.6)*.6,-3.2+cos(t*.30)*2.2);
 }
-vec3 orbCol(int i){return i==0?vec3(.1,.85,1.):(i==1?vec3(1.,.2,.75):vec3(1.,.62,.12));}
-vec3 normal(vec3 p){vec2 e=vec2(.012,0.);float d=map(p);
+vec3 orbCol(int i){return i==0?vec3(.05,.75,1.):(i==1?vec3(1.,.12,.65):vec3(1.,.55,.08));}
+vec3 normal(vec3 p){vec2 e=vec2(.008,0.);float d=map(p);
  return normalize(vec3(map(p+e.xyy)-d,map(p+e.yxy)-d,map(p+e.yyx)-d));}
+// cheap soft shadow: short march toward key, gated by detail
+float shadow(vec3 p,vec3 L){
+ if(uDetail<.5)return 1.;
+ float res=1.,t=.06;
+ for(int i=0;i<14;i++){
+   float h=map(p+L*t);
+   res=min(res,10.*h/t);
+   t+=clamp(h,.05,.45);
+   if(res<.02||t>9.)break;
+ }
+ return clamp(res,0.,1.);
+}
+// analytic contact AO: floor proximity + pillar bases + plinth
+float contactAO(vec3 p,vec3 n){
+ float ao=.55+.45*clamp(p.y/1.4,0.,1.);            // ground darkening
+ ao*= .75+.25*clamp(n.y*.5+.5,0.,1.);
+ float dp=length(p.xz-vec2(0.,-2.2));
+ ao*=mix(.55,1.,smoothstep(.6,2.4,dp));            // under crystal/plinth
+ return ao;
+}
 void main(){
  vec2 uv=(2.*gl_FragCoord.xy-R)/R.y;
  float yaw=uCam.x,pitch=uCam.y;
- vec3 ro=vec3(sin(yaw)*8.6,3.0+pitch*3.,-1.5+cos(yaw)*8.6);
- vec3 fw=normalize(vec3(0.,2.1,-1.5)-ro);
+ vec3 ro=vec3(sin(yaw)*8.4,3.3+pitch*3.2,-2.2+cos(yaw)*8.4);
+ ro.x=clamp(ro.x,-5.6,5.6);ro.z=min(ro.z,5.4);ro.y=clamp(ro.y,1.2,6.4);
+ vec3 fw=normalize(vec3(0.,2.6,-2.4)-ro);
  vec3 rt=normalize(cross(fw,vec3(0,1,0))),up=cross(rt,fw);
- vec3 rd=normalize(fw*1.55+uv.x*rt+uv.y*up);
+ vec3 rd=normalize(fw*1.7+uv.x*rt+uv.y*up);
  float t=0.;bool hit=false;
- for(int i=0;i<48;i++){ if(i>=uSteps)break;
+ for(int i=0;i<64;i++){ if(i>=uSteps)break;
    vec3 p=ro+rd*t; float d=map(p);
-   if(d<.002*t+.001){hit=true;break;}
-   t+=max(d*.85,.012); if(t>30.)break;
+   if(d<.0015*t+.0008){hit=true;break;}
+   t+=max(d*.9,.01); if(t>34.)break;
  }
- vec3 col=vec3(.015,.015,.03);
+ vec3 col=vec3(.008,.008,.016);
  if(hit){
    vec3 p=ro+rd*t; float id=gId; vec3 n=normal(p);
-   // ---- materials (procedural, cheap) ----
-   vec3 alb=vec3(.5);float rough=.6,metal=0.,emis=0.;
-   if(id<1.5){ // polished black tile + grout
-     vec2 g=abs(fract(p.xz*.75)-.5); float grout=smoothstep(.46,.5,max(g.x,g.y));
-     float vein=noise(p.xz*2.2); vein=pow(1.-abs(vein*2.-1.),6.);
-     alb=mix(vec3(.035,.035,.045)+vein*.10,vec3(.16,.15,.14),grout);
-     rough=mix(.18,.85,grout);
-   }else if(id<2.5){ // stone walls
-     float bl=noise(vec2(p.x+p.z,p.y)*1.4);
-     alb=vec3(.23,.21,.19)*(.8+.4*bl);rough=.92;
-   }else if(id<3.5){ // marble pillar + gold collars
-     float vein=pow(1.-abs(noise(vec2((p.x+p.z)*2.6,p.y*.7))*2.-1.),5.);
-     alb=vec3(.62,.60,.58)-vein*.35;rough=.32;
-     float band=smoothstep(.06,.02,abs(fract(p.y*.5)-.5)-.40);
-     alb=mix(alb,vec3(.83,.62,.22),band);metal=band;rough=mix(rough,.28,band);
-   }else if(id<4.5){ // arch stone
-     float bl=noise(vec2(atan(p.y-2.6,p.x)*6.,p.z*3.));
-     alb=vec3(.34,.30,.26)*(.75+.5*bl);rough=.9;
-   }else if(id<5.5){ // hero crystal iridescent
-     alb=vec3(.35,.75,.9);rough=.08;emis=.25;
-   }else if(id<19.5){ // clones: jade/amber/chrome/rose cycle
-     int k=int(id-6.)%4;
-     alb=k==0?vec3(.1,.7,.45):k==1?vec3(.95,.55,.1):k==2?vec3(.85):vec3(.95,.45,.6);
-     metal=k==2?1.:0.;rough=k==2?.12:.2;emis=.18;
-   }else{ // stained glass cells
-     vec2 cell=floor(vec2(p.x*2.4,p.y*1.9));
-     float h=hash(cell);
-     vec3 gc=mix(vec3(.1,.4,.95),vec3(.9,.25,.7),h);
-     gc=mix(gc,vec3(1.,.7,.15),step(.75,h));
-     vec2 f=abs(fract(vec2(p.x*2.4,p.y*1.9))-.5);
-     float lead=smoothstep(.44,.5,max(f.x,f.y));
-     alb=mix(gc,vec3(.05),lead);emis=mix(1.4,.0,lead);rough=.4;
+   vec3 alb=vec3(.1);float rough=.7,metal=0.;vec3 emis=vec3(0.);
+   bool isFloor=(id<1.5&&n.y>.6);
+   if(isFloor){ // polished black tile, grout, faint veins
+     vec2 g=abs(fract(p.xz*.62)-.5);
+     float grout=smoothstep(.455,.5,max(g.x,g.y));
+     float vein=pow(1.-abs(fbm(p.xz*2.6)*2.-1.),16.);
+     float tileVar=.85+.3*hash(floor(p.xz*.62));
+     alb=(vec3(.013,.014,.018)*tileVar+vein*vec3(.011,.012,.015));
+     alb=mix(alb,vec3(.045,.042,.038),grout);
+     rough=mix(.12,.9,grout);
+     // bump: grout recess shading
+     n=normalize(n+vec3((noise(p.xz*14.)-.5)*.06,0.,(noise(p.zx*14.)-.5)*.06)*(1.-grout));
+   }else if(id<2.5){ // ashlar stone walls / ceiling
+     vec2 wp=abs(n.x)>.5?vec2(p.z,p.y):vec2(p.x,p.y);
+     if(n.y<-.6)wp=p.xz;
+     vec2 cell=vec2(wp.x*.55+floor(wp.y*.9)*.5,wp.y*.9);
+     vec2 f=abs(fract(cell)-.5);
+     float mortar=smoothstep(.44,.5,max(f.x,f.y));
+     float grain=fbm(wp*3.2);
+     alb=vec3(.042,.040,.038)*(.6+.75*grain);
+     alb*= .85+.3*hash(floor(cell));
+     alb=mix(alb,vec3(.030,.028,.026),mortar);
+     rough=.95;
+     n=normalize(n+(vec3(noise(wp*9.),noise(wp*9.+7.),noise(wp*9.+3.))-.5)*.14);
+   }else if(id<3.5){ // dark marble pillar + brushed gold collars
+     float vein=pow(1.-abs(fbm(vec2((p.x+p.z)*3.4,p.y*.8))*2.-1.),14.);
+     float vein2=pow(1.-abs(fbm(vec2((p.z-p.x)*4.5,p.y*1.3)+3.)*2.-1.),12.);
+     alb=vec3(.038,.038,.046)+vein*vec3(.085,.085,.095)+vein2*vec3(.045,.04,.03);
+     rough=.26;
+     float collar=smoothstep(.05,.015,abs(abs(p.y-1.05)-.09));
+     collar=max(collar,smoothstep(.05,.015,abs(abs(p.y-5.55)-.09)));
+     float brush=.85+.3*noise(vec2(atan(p.z,p.x)*8.,p.y*60.));
+     alb=mix(alb,vec3(.62,.42,.13)*brush,collar);
+     metal=collar;rough=mix(rough,.34,collar);
+   }else if(id<4.5){ // arch: voussoir stones + molding groove
+     float ang=atan(p.y-3.1,p.x);
+     float stone=fract(ang*5.4);
+     float joint=smoothstep(.06,.0,min(stone,1.-stone));
+     float grain=fbm(vec2(ang*7.,p.z*4.));
+     alb=vec3(.048,.044,.040)*(.6+.8*grain);
+     alb*=.82+.36*hash(vec2(floor(ang*5.4),floor(p.z*2.)));
+     alb*=1.-joint*.65;
+     float mold=smoothstep(.05,.0,abs(abs(p.z-floor(p.z/4.4+.5)*4.4+ .8)-.0)); // subtle
+     rough=.92;
+     n=normalize(n+(vec3(noise(p.xy*8.),noise(p.yz*8.),noise(p.zx*8.))-.5)*.12);
+   }else if(id<5.5){ // hero crystal
+     alb=mix(vec3(.004,.03,.08),vec3(.01,.10,.18),clamp(n.y*.5+.5,0.,1.));rough=.05;emis=vec3(.002,.025,.05)*(.6+.8*clamp(1.-abs(p.y-2.35),0.,1.));
+   }else if(id<8.5){ // plinth dark stone + gold inlay line
+     float grain=fbm(p.xz*2.6+p.y);
+     alb=vec3(.040,.040,.048)*(.7+.6*grain);rough=.3;
+     float inlay=smoothstep(.03,.008,abs(p.y-.52));
+     alb=mix(alb,vec3(.62,.42,.13),inlay);metal=inlay;rough=mix(rough,.3,inlay);
+   }else if(id<29.5){ // clones jade/amber/chrome/rose
+     int k=int(id-10.)%4;
+     alb=k==0?vec3(.008,.20,.10):k==1?vec3(.42,.15,.01):k==2?vec3(.65):vec3(.40,.08,.15);
+     metal=k==2?1.:0.;rough=k==2?.10:.16;
+     emis=alb*.30;
+   }else{ // voronoi stained glass + lead came + bronze frame
+     vec2 gp=vec2(p.x*1.9,p.y*1.45);
+     vec2 ip=floor(gp),fp=fract(gp);
+     float f1=8.,f2=8.;vec2 cid=vec2(0.);
+     for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
+       vec2 g=vec2(float(i),float(j));
+       vec2 o=vec2(hash(ip+g),hash(ip+g+19.));
+       float dd=length(g+o-fp);
+       if(dd<f1){f2=f1;f1=dd;cid=ip+g;}else if(dd<f2)f2=dd;
+     }
+     float lead=smoothstep(.055,.02,f2-f1);
+     float h=hash(cid);
+     vec3 gc=h<.3?vec3(.01,.08,.55):h<.55?vec3(.38,.02,.30):h<.78?vec3(.62,.26,.02):vec3(.01,.30,.28);
+     gc*= .8+.45*noise(gp*6.);
+     float frame=smoothstep(.10,.04,min(1.85-abs(p.x),2.55-abs(p.y-3.9)));
+     alb=mix(gc*.25,vec3(.012),lead);
+     alb=mix(alb,vec3(.20,.13,.05),frame);
+     emis=mix(gc*.85,vec3(0.),lead)*(1.-frame);
+     rough=mix(.35,.5,frame);metal=frame*.8;
    }
-   vec3 V=-rd; float fres=pow(1.-max(dot(n,V),0.),5.);
-   // key light
-   vec3 L=normalize(vec3(.45,.8,.35));
+   vec3 V=-rd;
+   float ndv=max(dot(n,V),0.);
+   float fres=pow(1.-ndv,5.);
+   vec3 F0=mix(vec3(.04),alb,metal);
+   vec3 F=F0+(1.-F0)*fres;
+   // key light (warm, from glass side) + cool fill
+   vec3 L=normalize(vec3(.35,.75,-.55));
+   float sh=shadow(p+n*.03,L);
    float dif=max(dot(n,L),0.);
    vec3 H=normalize(L+V);
-   float spec=pow(max(dot(n,H),0.),mix(8.,220.,1.-rough))*(1.-rough*.7);
-   vec3 F0=mix(vec3(.04),alb,metal);
-   vec3 direct=alb*(.06+dif*.85)+spec*mix(vec3(1.),alb,metal)*.9;
-   // hybrid: orb point lights + color bleed ambient + env fresnel
+   float spec=pow(max(dot(n,H),0.),mix(10.,320.,1.-rough))*(1.-rough*.75);
+   float ao=contactAO(p,n);
+   vec3 direct=alb*(vec3(.05,.055,.075)+vec3(1.05,.92,.78)*dif*sh*1.15)*ao
+              +spec*F*sh*2.2;
+   // ---- hybrid bounce ----
    vec3 hyb=direct;
    vec3 bleed=vec3(0.);
    for(int i=0;i<3;i++){
      vec3 op=orbPos(i,T),oc=orbCol(i);
      vec3 lv=op-p;float dist=length(lv);lv/=dist;
-     float att=3.2/(1.+dist*dist*.55);
-     hyb+=alb*oc*max(dot(n,lv),0.)*att*.55;
-     bleed+=oc*att*.16*(.35+.65*max(dot(n,lv),0.));
+     float att=4.2/(1.+dist*dist*.5);
+     float wrap=clamp((dot(n,lv)+.45)/1.45,0.,1.);
+     hyb+=alb*oc*wrap*att*.62*ao;
+     bleed+=oc*att*.22*(.3+.7*wrap);
      vec3 H2=normalize(lv+V);
-     hyb+=oc*pow(max(dot(n,H2),0.),mix(10.,180.,1.-rough))*att*.35;
+     hyb+=oc*pow(max(dot(n,H2),0.),mix(12.,260.,1.-rough))*att*.55*F*3.;
    }
-   hyb+=alb*bleed; // bounce tint on material
-   hyb+=fres*mix(vec3(.10,.14,.22),alb,metal)*(1.-rough*.6)*1.4; // env reflection approx
-   if(id>4.5&&id<5.5){ // thin-film iridescence
-     vec3 iri=.5+.5*cos(6.283*(fres*1.6+vec3(0.,.33,.67)));
-     hyb+=iri*fres*1.2+alb*.18;
+   hyb+=alb*bleed*ao; // color bounce off the room
+   // glass light spill (analytic, from back panel)
+   vec3 gv=normalize(vec3(0.,3.9,-7.8)-p);
+   float gdist=length(vec3(0.,3.9,-7.8)-p);
+   hyb+=alb*vec3(.45,.30,.65)*clamp(dot(n,gv),0.,1.)*2.6/(1.+gdist*gdist*.12)*ao;
+   // env reflection: gradient sky/ground, roughness gated
+   vec3 rdir=reflect(rd,n);
+   vec3 env=mix(vec3(.012,.010,.016),vec3(.10,.13,.20),smoothstep(-.4,.8,rdir.y));
+   env+=vec3(.5,.35,.15)*pow(max(dot(rdir,L),0.),6.)*.6;
+   hyb+=env*F*(1.-rough*.72)*2.4;
+   // floor: fake polished reflection streaks from crystal + orbs
+   if(isFloor){
+     vec2 rp=p.xz-vec2(0.,-2.2);
+     float streak=exp(-abs(rp.x)*2.6)*exp(-max(rp.y,0.)*.55)*step(0.,rp.y);
+     hyb+=vec3(.10,.45,.70)*streak*.55*(.5+.5*noise(p.xz*7.));
+     for(int i=0;i<3;i++){
+       vec3 op=orbPos(i,T);
+       vec2 d2=p.xz-op.xz;
+       float s2=exp(-abs(d2.x)*3.2)*exp(-abs(d2.y)*.8);
+       hyb+=orbCol(i)*s2*.20;
+     }
+   }
+   // crystal thin-film + SSS backlight
+   if(id>4.5&&id<5.5){
+     vec3 iri=.5+.5*cos(6.283*(fres*1.7+ndv*.6+vec3(0.,.33,.67)));
+     float spark=pow(noise(p.xy*22.+p.z*17.),14.)*.8;
+     hyb+=iri*(.03+fres*1.15)+vec3(.7,.9,1.)*spark*(.3+fres);
+     float back=pow(clamp(dot(rd,L),0.,1.),3.);
+     hyb+=vec3(.1,.5,.8)*back*.8;
+     direct+=iri*(.04+fres*.8);
    }
    col=mix(direct,hyb,uMix);
-   col+=alb*emis*mix(.35,1.,uMix);
-   // fog
-   col=mix(col,vec3(.02,.02,.04),1.-exp(-t*.028));
+   col+=emis*mix(.45,1.,uMix);
+   col=mix(col,vec3(.010,.010,.020),1.-exp(-t*.020)); // depth fog
  }
- // orbs: emissive spheres drawn analytically-ish via glow sprites in screen space is skipped;
- // instead add volumetric-ish glow by closest approach (cheap, 3 samples)
+ // orbs: emissive core + halo (analytic closest approach)
  for(int i=0;i<3;i++){
    vec3 op=orbPos(i,T);vec3 oc=orbCol(i);
    vec3 to=op-ro;float tt=dot(to,rd);
    if(tt>0.&&(!hit||tt<t)){
      float dd=length(ro+rd*tt-op);
-     col+=oc*(exp(-dd*dd*22.)*1.6+exp(-dd*2.6)*.16*mix(.3,1.,uMix));
+     float core=smoothstep(.16,.10,dd);
+     col+=oc*(core*2.6+exp(-dd*dd*16.)*.9+exp(-dd*2.2)*.14*mix(.25,1.,uMix));
+     col+=vec3(1.)*core*.7;
    }
  }
- col=col/(col+.85)*1.35; // cheap filmic-ish
- col=pow(col,vec3(.4545));
- O=vec4(col,1.);
+ // vignette
+ vec2 q=gl_FragCoord.xy/R;
+ col*= .72+.28*pow(16.*q.x*q.y*(1.-q.x)*(1.-q.y),.28);
+ // AgX-ish filmic + gamma (single, no wash)
+ col*=1.55;
+ col=col/(col+.62)*1.18;
+ col=pow(clamp(col,0.,1.),vec3(.4545));
+ // gentle saturation restore
+ float lum=dot(col,vec3(.299,.587,.114));
+ col=mix(vec3(lum),col,1.12);
+ O=vec4(clamp(col,0.,1.),1.);
 }`;
 function sh(type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);
  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(s));return s;}
@@ -189,15 +300,16 @@ const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);
 gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
 gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
 const U=n=>gl.getUniformLocation(pr,n);
-const uR=U('R'),uT=U('T'),uMix=U('uMix'),uSteps=U('uSteps'),uCam=U('uCam');
-// ladder: res scale, steps. Hard pixel cap 800k. Start rung 0.
-const RUNGS=[[.40,32],[.50,40],[.65,44],[.80,48]];
-let rung=0,running=false,visible=true,mix=1,yaw=.35,pitch=.08,drag=null;
+const uR=U('R'),uT=U('T'),uMix=U('uMix'),uSteps=U('uSteps'),uCam=U('uCam'),uDetail=U('uDetail');
+// ladder: res scale, steps, detail(shadow on/off). Hard pixel cap 900k. Start low.
+const RUNGS=[[.45,40,0],[.55,48,0],[.70,56,1],[.85,64,1]];
+const still=location.search.includes('still');
+let rung=0,running=false,visible=true,mix=1,yaw=.20,pitch=.05,drag=null;
 let frames=0,acc=0,goodSince=0,last=0,fpsShown=document.getElementById('fps');
 function resize(){
  const w=wrap.clientWidth,h=wrap.clientHeight,[sc]=RUNGS[rung];
  let cw=Math.max(160,Math.floor(w*sc)),ch=Math.max(90,Math.floor(h*sc));
- const px=cw*ch; if(px>800000){const k=Math.sqrt(800000/px);cw=Math.floor(cw*k);ch=Math.floor(ch*k);}
+ const px=cw*ch; if(px>900000){const k=Math.sqrt(900000/px);cw=Math.floor(cw*k);ch=Math.floor(ch*k);}
  if(cv.width!==cw||cv.height!==ch){cv.width=cw;cv.height=ch;gl.viewport(0,0,cw,ch);}
 }
 function frame(now){
@@ -212,11 +324,12 @@ function frame(now){
        else if(now-goodSince>3000&&rung<RUNGS.length-1){rung++;goodSince=0;resize();}}
      else goodSince=0;
    }}
- if(!drag)yaw+=.0006*Math.min(dt,50);
+ if(!drag&&!still)yaw=.20+Math.sin(now/1000*.07)*.38;
  resize();
  gl.uniform2f(uR,cv.width,cv.height);
- gl.uniform1f(uT,now/1000);gl.uniform1f(uMix,mix);
+ gl.uniform1f(uT,still?4.0:now/1000);gl.uniform1f(uMix,mix);
  gl.uniform1i(uSteps,RUNGS[rung][1]);gl.uniform2f(uCam,yaw,pitch);
+ gl.uniform1f(uDetail,RUNGS[rung][2]);
  gl.drawArrays(gl.TRIANGLES,0,3);
 }
 document.getElementById('start').onclick=e=>{e.currentTarget.remove();running=true;last=performance.now();requestAnimationFrame(frame);};
