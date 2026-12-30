@@ -1,7 +1,17 @@
 <!doctype html>
-<!-- LIGHTING-DEMO v3.0.0 -->
+<!-- LIGHTING-DEMO v3.0.1 -->
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<script>
+// Cache-bust: GitHub Pages sends a 10-min cache header and browsers hold the
+// old build. Force the URL to carry this build number; bump BUILD every deploy.
+(function(){var BUILD='301';var m=/[?&]v=([0-9]+)/.exec(location.search);
+if(!m||m[1]!==BUILD){location.replace(location.pathname+'?v='+BUILD+location.hash);}})();
+</script>
+
 <title>Lighting for the Metaverse — demo</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#07070c;color:#eee;font-family:system-ui,sans-serif}
@@ -73,11 +83,11 @@ input[type=range]{accent-color:#8b5cf6}
 <div id="bar">
 <button id="bA">A · Direct only</button><button id="bB" class="on">B · Hybrid bounce</button>
 <input id="mix" type="range" min="0" max="100" value="100" aria-label="Hybrid blend">
-<span id="fps">paused</span><span style="color:#777">LIGHTING-DEMO v3.0.0</span>
+<span id="fps">paused</span><span style="color:#777">LIGHTING-DEMO v3.0.1</span>
 <button id="edToggle">Material editor</button>
 </div>
 <script>
-const VERSION="LIGHTING-DEMO v3.0.0";
+const VERSION="LIGHTING-DEMO v3.0.1";
 const cv=document.getElementById('c'),wrap=document.getElementById('wrap');
 let gl=null;
 const VS=`#version 300 es
